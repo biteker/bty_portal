@@ -1,0 +1,10 @@
+# Öğrenci verileri ve yüklenen dosyalar (KVKK / gizlilik nedeniyle GitHub'a gönderilmez)
+portal.db
+*.db
+uploads/
+
+# Python önbellek dosyaları
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store

@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5. Sınıf BTY – Öğrenci Etkinlik Portalı</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">💻 5. Sınıf BTY Portalı</div>
+      <div id="sessionBar" class="session-pill hidden">
+        <span class="badge" id="sbClassPc"></span>
+        <span class="badge success" id="sbDriver"></span>
+        <span class="badge warn" id="sbNavigator"></span>
+        <button class="btn btn-secondary btn-sm" onclick="swapRoles()">🔄 Rol Değiştir</button>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Çıkış</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- GİRİŞ EKRANI -->
+    <section id="loginView" class="card" style="max-width: 680px; margin: 28px auto;">
+      <h1>Hoş Geldiniz! Ortak Çalışma Girişi</h1>
+      <p class="muted">
+        Bilgisayarınızda ders kitabınız (PDF) açık olsun. Aşağıdaki bilgileri iki arkadaş birlikte doldurup derse başlayınız.
+      </p>
+      <div class="alert info">
+        <strong>Rollerimiz:</strong><br/>
+        ⌨️ <strong>Sürücü:</strong> Klavye ve fareyi kullanır, yanıtları girer.<br/>
+        📖 <strong>Kılavuz:</strong> PDF kitaptan yönergeyi okur, kontrol eder ve fikir üretir.
+      </div>
+      <form id="loginForm" class="form-grid" onsubmit="handleLogin(event)">
+        <label class="field">
+          Sınıfınız
+          <select id="inClass" required></select>
+          <small id="classLockHint" class="muted hidden"></small>
+        </label>
+        <label class="field">
+          Bilgisayar No
+          <select id="inPc" required></select>
+          <small id="pcLockHint" class="muted hidden"></small>
+        </label>
+        <label class="field">
+          ⌨️ Sürücü (Ad Soyad)
+          <input type="text" id="inDriver" placeholder="Örn: Ali Yılmaz" required />
+        </label>
+        <label class="field">
+          📖 Kılavuz (Ad Soyad)
+          <input type="text" id="inNavigator" placeholder="Örn: Zeynep Kaya" required />
+        </label>
+        <div style="grid-column: 1 / -1; margin-top: 6px;">
+          <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px;">
+            🚀 Ortak Çalışmayı Başlat
+          </button>
+        </div>
+      </form>
+      <p id="loginErr" class="alert danger hidden" style="margin-top: 12px;"></p>
+    </section>
+
+    <!-- TEMALAR & ETKİNLİK LİSTESİ -->
+    <section id="dashboardView" class="hidden">
+      <div class="flex-between" style="margin-bottom: 12px;">
+        <div>
+          <h2 style="margin-bottom: 2px;">Temalar ve Aktif Etkinlikler</h2>
+          <span class="muted">Öğretmeninizin bu ders için açtığı etkinlikler aşağıda görünür.</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="loadCurriculum()">↻ Yenile</button>
+      </div>
+
+      <div id="themeTabs" class="tabs"></div>
+      <div id="themeHeader" class="card" style="padding: 14px 18px;"></div>
+      <div id="activityList" class="activity-grid"></div>
+    </section>
+
+    <!-- ETKİNLİK ÇÖZME EKRANI -->
+    <section id="activityView" class="hidden">
+      <div style="margin-bottom: 12px;">
+        <button class="btn btn-secondary btn-sm" onclick="closeActivity()">← Etkinlik Listesine Dön</button>
+      </div>
+      <div class="card">
+        <div class="flex-between" style="margin-bottom: 10px;">
+          <div>
+            <span class="badge" id="actPageBadge"></span>
+            <span class="badge muted" id="actTypeBadge"></span>
+            <h2 id="actTitle" style="margin: 8px 0 4px;"></h2>
+          </div>
+          <div style="text-align: right;">
+            <div class="badge warn" id="actAttemptBadge"></div>
+          </div>
+        </div>
+        <p id="actInstructions" class="muted" style="margin-bottom: 16px;"></p>
+
+        <div id="actFeedbackBanner" class="hidden"></div>
+        <div id="roleSwapBanner" class="alert warn hidden">
+          🔄 <strong>Rol Değişimi Zamanı!</strong> Bir sonraki etkinliğe geçmeden önce <em>Sürücü</em> ve <em>Kılavuz</em> yer değiştirebilirsiniz.
+          <button class="btn btn-primary btn-sm" style="margin-left: 10px;" onclick="swapRoles()">Şimdi Rol Değiştir</button>
+        </div>
+
+        <form id="actForm" onsubmit="submitActivity(event)">
+          <div id="actFields"></div>
+          <div style="margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="submit" id="btnSubmitAct" class="btn btn-primary">
+              ✅ Yanıtları Gönder ve Kontrol Et
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const TYPE_LABELS = {
+      matching: "Eşleştirme",
+      true_false: "Doğru / Yanlış",
+      mcq: "Çoktan Seçmeli",
+      ordering: "Sıralama",
+      keywords: "Kavramlı Açık Uçlu",
+      file_checklist: "Dosya Teslimi + Kontrol Listesi",
+      skeleton: "Ortak Çalışma"
+    };
+
+    let config = { classes: [], pc_count: 18, max_attempts: 3 };
+    let session = null;
+    let themes = [];
+    let selectedThemeId = 1;
+    let currentActivity = null;
+    let orderingState = [];
+    let uploadedFilePayload = null;
+
+    async function init() {
+      const res = await fetch("/api/config");
+      config = await res.json();
+
+      const clsSel = document.getElementById("inClass");
+      const clsHint = document.getElementById("classLockHint");
+      if (config.locked_class) {
+        clsSel.innerHTML = `<option value="${config.locked_class}" selected>${config.locked_class}</option>`;
+        clsSel.disabled = true;
+        clsHint.textContent = `🔒 Öğretmen bu dersi ${config.locked_class} sınıfına kilitledi.`;
+        clsHint.classList.remove("hidden");
+      } else {
+        clsSel.innerHTML = `<option value="">-- Sınıfınızı Seçiniz --</option>` +
+          config.classes.map(c => `<option value="${c}">${c}</option>`).join("");
+        clsSel.disabled = false;
+        clsHint.classList.add("hidden");
+      }
+
+      const pcSel = document.getElementById("inPc");
+      const pcHint = document.getElementById("pcLockHint");
+      const comps = config.computers || [];
+      if (config.detected_pc) {
+        const dp = config.detected_pc;
+        pcSel.innerHTML = `<option value="${dp.pc_no}" selected>${dp.pc_no} (${dp.label})</option>`;
+        pcSel.disabled = true;
+        pcHint.textContent = `🔒 Otomatik tanındı: ${dp.label} (${dp.ip_address})`;
+        pcHint.classList.remove("hidden");
+      } else {
+        pcSel.innerHTML = `<option value="">-- Bilgisayar No Seçiniz --</option>` +
+          comps.map(c => `<option value="${c.pc_no}">${c.pc_no}${c.label && c.label !== c.pc_no ? " (" + c.label + ")" : ""}</option>`).join("");
+        pcSel.disabled = false;
+        pcHint.classList.add("hidden");
+      }
+
+      localStorage.removeItem("bty_session");
+      const saved = sessionStorage.getItem("bty_session");
+      if (saved) {
+        try {
+          session = JSON.parse(saved);
+          await enterDashboard();
+        } catch (e) {
+          sessionStorage.removeItem("bty_session");
+        }
+      }
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById("loginErr");
+      errEl.classList.add("hidden");
+      const payload = {
+        class_name: document.getElementById("inClass").value,
+        pc_no: document.getElementById("inPc").value,
+        driver_name: document.getElementById("inDriver").value.trim(),
+        navigator_name: document.getElementById("inNavigator").value.trim()
+      };
+      const res = await fetch("/api/student/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || "Giriş başarısız.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      session = data.session;
+      sessionStorage.setItem("bty_session", JSON.stringify(session));
+      await enterDashboard();
+    }
+
+    let heartbeatTimer = null;
+
+    async function enterDashboard() {
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("dashboardView").classList.remove("hidden");
+      document.getElementById("sessionBar").classList.remove("hidden");
+      renderSessionBar();
+      startHeartbeat();
+      await loadCurriculum();
+    }
+
+    function startHeartbeat() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      const sendBeat = async () => {
+        if (!session) return;
+        try {
+          await fetch("/api/student/heartbeat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              class_name: session.class_name,
+              pc_no: session.pc_no,
+              driver_name: session.driver_name,
+              navigator_name: session.navigator_name
+            })
+          });
+        } catch (e) {}
+      };
+      sendBeat();
+      heartbeatTimer = setInterval(sendBeat, 15000);
+    }
+
+    function renderSessionBar() {
+      document.getElementById("sbClassPc").textContent = `${session.class_name} • ${session.pc_no}`;
+      document.getElementById("sbDriver").textContent = `⌨️ Sürücü: ${session.driver_name}`;
+      document.getElementById("sbNavigator").textContent = `📖 Kılavuz: ${session.navigator_name}`;
+    }
+
+    async function swapRoles() {
+      const res = await fetch("/api/student/swap-roles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: session.class_name, pc_no: session.pc_no })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        session.driver_name = data.driver_name;
+        session.navigator_name = data.navigator_name;
+        sessionStorage.setItem("bty_session", JSON.stringify(session));
+        renderSessionBar();
+        const banner = document.getElementById("roleSwapBanner");
+        if (banner) banner.classList.add("hidden");
+      }
+    }
+
+    async function logout() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (session) {
+        try {
+          await fetch("/api/student/logout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ class_name: session.class_name, pc_no: session.pc_no })
+          });
+        } catch (e) {}
+      }
+      sessionStorage.removeItem("bty_session");
+      localStorage.removeItem("bty_session");
+      session = null;
+      location.reload();
+    }
+
+    async function loadCurriculum() {
+      const q = new URLSearchParams({
+        class_name: session.class_name,
+        pc_no: session.pc_no,
+        driver_name: session.driver_name,
+        navigator_name: session.navigator_name
+      });
+      const res = await fetch(`/api/student/curriculum?${q}`);
+      const data = await res.json();
+      themes = data.themes || [];
+      renderThemes();
+    }
+
+    function renderThemes() {
+      const tabsEl = document.getElementById("themeTabs");
+      tabsEl.innerHTML = themes.map(t => `
+        <button class="tab-btn ${t.id === selectedThemeId ? "active" : ""}" onclick="selectTheme(${t.id})">
+          ${t.id}. Tema (${t.active_count})
+        </button>
+      `).join("");
+
+      const theme = themes.find(t => t.id === selectedThemeId) || themes[0];
+      if (!theme) return;
+
+      document.getElementById("themeHeader").innerHTML = `
+        <div class="flex-between">
+          <div>
+            <strong>${theme.id}. TEMA: ${theme.title}</strong>
+            <div class="muted">Kitap Sayfaları: ${theme.pages} • Açık Etkinlik: ${theme.active_count} / ${theme.total_count}</div>
+          </div>
+        </div>
+      `;
+
+      const listEl = document.getElementById("activityList");
+      if (!theme.activities.length) {
+        listEl.innerHTML = `
+          <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 30px;">
+            <p class="muted">Bu temada öğretmeniniz tarafından şu an açılmış bir etkinlik yok.</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = theme.activities.map(act => {
+        const sub = act.submission;
+        let statusBadge = `<span class="badge muted">Henüz Yapılmadı</span>`;
+        let cls = "";
+        if (sub) {
+          if (sub.passed) {
+            statusBadge = `<span class="badge success">✅ Tamamlandı (${sub.score}/100)</span>`;
+            cls = "done";
+          } else if (sub.remaining_attempts > 0) {
+            statusBadge = `<span class="badge warn">⚠️ ${sub.score}/100 • ${sub.remaining_attempts} Düzeltme Hakkı</span>`;
+            cls = "retry";
+          } else {
+            statusBadge = `<span class="badge danger">Tamamlandı (${sub.score}/100)</span>`;
+          }
+        }
+        return `
+          <div class="activity-card ${cls}">
+            <div>
+              <div class="flex-between" style="margin-bottom: 6px;">
+                <span class="badge">📖 Sayfa ${act.page || "-"}</span>
+                ${statusBadge}
+              </div>
+              <h3 style="margin: 6px 0;">${act.code ? act.code + ": " : ""}${act.title}</h3>
+              <div class="muted">${TYPE_LABELS[act.type] || act.type}</div>
+            </div>
+            <button class="btn ${sub && sub.passed ? "btn-secondary" : "btn-primary"} btn-sm" onclick="openActivity('${act.id}')">
+              ${sub && sub.passed ? "Sonucu Görüntüle" : (sub ? "Düzelt / Devam Et" : "Etkinliği Aç →")}
+            </button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function selectTheme(id) {
+      selectedThemeId = id;
+      renderThemes();
+    }
+
+    function openActivity(actId) {
+      for (const th of themes) {
+        const found = th.activities.find(a => a.id === actId);
+        if (found) {
+          currentActivity = found;
+          break;
+        }
+      }
+      if (!currentActivity) return;
+
+      uploadedFilePayload = null;
+      document.getElementById("dashboardView").classList.add("hidden");
+      document.getElementById("activityView").classList.remove("hidden");
+
+      document.getElementById("actPageBadge").textContent = `📖 Ders Kitabı Sayfa ${currentActivity.page || "-"}`;
+      document.getElementById("actTypeBadge").textContent = TYPE_LABELS[currentActivity.type] || currentActivity.type;
+      document.getElementById("actTitle").textContent = `${currentActivity.code ? currentActivity.code + ": " : ""}${currentActivity.title}`;
+      document.getElementById("actInstructions").textContent = currentActivity.instructions || "Kitaptaki ilgili sayfayı okuyarak soruları yanıtlayınız.";
+
+      renderActivityBody(currentActivity.submission ? currentActivity.submission.feedback : null);
+    }
+
+    function closeActivity() {
+      document.getElementById("activityView").classList.add("hidden");
+      document.getElementById("dashboardView").classList.remove("hidden");
+      loadCurriculum();
+    }
+
+    function renderActivityBody(feedback) {
+      const act = currentActivity;
+      const sub = act.submission;
+      const prevAnswers = sub ? (sub.answers || {}) : {};
+      const attemptNo = feedback ? feedback.attempt_no : (sub ? sub.attempt_no : 0);
+      const maxAtt = config.max_attempts || 3;
+      const remaining = Math.max(0, maxAtt - attemptNo);
+      const locked = (feedback && (feedback.passed || feedback.remaining_attempts === 0)) ||
+                     (sub && (sub.passed || sub.remaining_attempts === 0));
+
+      document.getElementById("actAttemptBadge").textContent =
+        locked ? `Deneme: ${attemptNo}/${maxAtt} (Kilitli)` : `Deneme: ${attemptNo}/${maxAtt} • Kalan Hak: ${remaining}`;
+
+      const fbBanner = document.getElementById("actFeedbackBanner");
+      const swapBanner = document.getElementById("roleSwapBanner");
+      if (feedback) {
+        fbBanner.className = "alert " + (feedback.passed ? "success" : (feedback.remaining_attempts > 0 ? "warn" : "info"));
+        fbBanner.textContent = feedback.summary;
+        fbBanner.classList.remove("hidden");
+        if (feedback.suggest_role_swap) swapBanner.classList.remove("hidden");
+        else swapBanner.classList.add("hidden");
+      } else {
+        fbBanner.classList.add("hidden");
+        swapBanner.classList.add("hidden");
+      }
+
+      const detailMap = {};
+      if (feedback && feedback.details) {
+        feedback.details.forEach(d => { detailMap[d.id] = d; });
+      }
+
+      const fieldsEl = document.getElementById("actFields");
+      let html = "";
+
+      if (act.type === "matching") {
+        html = act.items.map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = prevAnswers[it.id] || "";
+          const opts = act.options.map(o => `<option value="${o}" ${o === val ? "selected" : ""}>${o}</option>`).join("");
+          return `
+            <div class="question-box ${cls}">
+              <div class="flex-between">
+                <strong>${idx + 1}. ${it.prompt}</strong>
+                <select name="q_${it.id}" style="max-width: 280px;" ${locked ? "disabled" : ""} required>
+                  <option value="">-- Seçiniz --</option>
+                  ${opts}
+                </select>
+              </div>
+              ${renderItemFeedback(d)}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "true_false") {
+        html = act.items.map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = prevAnswers[it.id] || "";
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${it.statement}</strong>
+              <input type="hidden" name="q_${it.id}" id="tf_${it.id}" value="${val}" />
+              <div class="tf-group">
+                <button type="button" class="tf-btn ${val === "D" ? "selected-d" : ""}" ${locked ? "disabled" : ""}
+                  onclick="pickTF('${it.id}', 'D', this)">✅ Doğru</button>
+                <button type="button" class="tf-btn ${val === "Y" ? "selected-y" : ""}" ${locked ? "disabled" : ""}
+                  onclick="pickTF('${it.id}', 'Y', this)">❌ Yanlış</button>
+              </div>
+              ${renderItemFeedback(d)}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "mcq") {
+        html = act.items.map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = prevAnswers[it.id];
+          const opts = it.options.map((o, oi) => `
+            <label style="display:block; padding:6px 0; cursor:pointer;">
+              <input type="radio" name="q_${it.id}" value="${oi}" ${String(val) === String(oi) ? "checked" : ""} ${locked ? "disabled" : ""} required />
+              ${o}
+            </label>
+          `).join("");
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${it.question}</strong>
+              <div style="margin-top: 8px;">${opts}</div>
+              ${renderItemFeedback(d)}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "ordering") {
+        if (!orderingState.length || orderingState._actId !== act.id) {
+          const savedOrder = prevAnswers.order;
+          if (savedOrder && savedOrder.length === act.steps.length) {
+            orderingState = savedOrder.map(id => act.steps.find(s => s.id === id)).filter(Boolean);
+          } else {
+            orderingState = [...act.steps];
+          }
+          orderingState._actId = act.id;
+        }
+        html = `<div id="orderingContainer"></div>`;
+        fieldsEl.innerHTML = html;
+        renderOrdering(detailMap, locked);
+        document.getElementById("btnSubmitAct").disabled = locked;
+        return;
+      } else if (act.type === "keywords") {
+        html = act.items.map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = prevAnswers[it.id] || "";
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${it.prompt}</strong>
+              <div class="muted" style="margin: 4px 0 8px;">En az ${it.min_words} kelime yazınız.</div>
+              <textarea name="q_${it.id}" rows="3" ${locked ? "disabled" : ""} required>${val}</textarea>
+              ${renderItemFeedback(d)}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "file_checklist") {
+        const checked = prevAnswers.checklist || [];
+        const fileD = detailMap["file"];
+        const clD = detailMap["checklist"];
+        html = `
+          <div class="question-box ${fileD ? (fileD.ok ? "ok" : "err") : ""}">
+            <strong>1. Dijital Ürün Dosyanızı Yükleyiniz</strong>
+            <div class="muted" style="margin: 4px 0 8px;">
+              ${sub && sub.file_name ? `Yüklenen dosya: <strong>${sub.file_name}</strong>` : "Hazırladığınız dosyayı (resim, belge, sunum veya proje) seçiniz."}
+            </div>
+            <input type="file" id="actFileInput" ${locked ? "disabled" : ""} onchange="handleFileSelect(event)" />
+            ${renderItemFeedback(fileD)}
+          </div>
+          <div class="question-box ${clD ? (clD.ok ? "ok" : "err") : ""}">
+            <strong>2. Öz-Değerlendirme Kontrol Listesi (İki arkadaş birlikte kontrol ediniz)</strong>
+            <div style="margin-top: 8px;">
+              ${act.checklist.map(c => `
+                <label style="display:block; padding:6px 0; cursor:pointer;">
+                  <input type="checkbox" name="cl_item" value="${c.id}" ${checked.includes(c.id) ? "checked" : ""} ${locked ? "disabled" : ""} />
+                  ${c.text}
+                </label>
+              `).join("")}
+            </div>
+            ${renderItemFeedback(clD)}
+          </div>
+        `;
+      } else {
+        const d = detailMap["response"];
+        const val = prevAnswers.response || "";
+        html = `
+          <div class="question-box ${d ? (d.ok ? "ok" : "err") : ""}">
+            <strong>Ortak Yanıtınız / Etkinlik Özeti</strong>
+            <div class="muted" style="margin: 4px 0 8px;">${(act.prompts || []).join(" ")}</div>
+            <textarea name="q_response" rows="4" placeholder="Grubunuzun ortak cevabını buraya yazınız (en az 5 kelime)..." ${locked ? "disabled" : ""}>${val}</textarea>
+            <div style="margin-top: 10px;">
+              <label class="muted">İsteğe bağlı dosya ekle (görsel, belge, sunum vb.):</label>
+              <input type="file" id="actFileInput" ${locked ? "disabled" : ""} onchange="handleFileSelect(event)" />
+              ${sub && sub.file_name ? `<div class="muted">Yüklenen dosya: <strong>${sub.file_name}</strong></div>` : ""}
+            </div>
+            ${renderItemFeedback(d)}
+          </div>
+        `;
+      }
+
+      fieldsEl.innerHTML = html;
+      document.getElementById("btnSubmitAct").disabled = locked;
+    }
+
+    function renderItemFeedback(d) {
+      if (!d) return "";
+      if (d.ok) {
+        return `<div style="margin-top:8px; color: var(--success); font-weight:600; font-size:0.88rem;">✅ Doğru!</div>`;
+      }
+      let txt = `<div style="margin-top:8px; color: var(--danger); font-weight:600; font-size:0.88rem;">❌ Hatalı – İpucu: ${d.hint}`;
+      if (d.correct_answer) {
+        txt += `<br/><span style="color:#1e293b;">Doğru Cevap: <strong>${d.correct_answer}</strong></span>`;
+      }
+      txt += `</div>`;
+      return txt;
+    }
+
+    function pickTF(itemId, val, btn) {
+      document.getElementById("tf_" + itemId).value = val;
+      const parent = btn.parentElement;
+      parent.querySelectorAll("button").forEach(b => b.classList.remove("selected-d", "selected-y"));
+      btn.classList.add(val === "D" ? "selected-d" : "selected-y");
+    }
+
+    function renderOrdering(detailMap, locked) {
+      const container = document.getElementById("orderingContainer");
+      container.innerHTML = orderingState.map((st, idx) => {
+        const d = detailMap[String(idx + 1)];
+        const cls = d ? (d.ok ? "border-color: var(--success); background: var(--success-soft);" : "border-color: var(--danger); background: var(--danger-soft);") : "";
+        return `
+          <div class="order-row" style="${cls}">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="order-num">${idx + 1}</span>
+              <span>${st.text}</span>
+            </div>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn btn-secondary btn-sm" ${locked || idx === 0 ? "disabled" : ""} onclick="moveStep(${idx}, -1)">↑</button>
+              <button type="button" class="btn btn-secondary btn-sm" ${locked || idx === orderingState.length - 1 ? "disabled" : ""} onclick="moveStep(${idx}, 1)">↓</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function moveStep(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= orderingState.length) return;
+      const tmp = orderingState[idx];
+      orderingState[idx] = orderingState[target];
+      orderingState[target] = tmp;
+      renderOrdering({}, false);
+    }
+
+    function handleFileSelect(e) {
+      const file = e.target.files[0];
+      if (!file) { uploadedFilePayload = null; return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const b64 = reader.result.split(",")[1];
+        uploadedFilePayload = { name: file.name, data_base64: b64 };
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitActivity(e) {
+      e.preventDefault();
+      const act = currentActivity;
+      const form = document.getElementById("actForm");
+      const answers = {};
+
+      if (act.type === "matching" || act.type === "keywords") {
+        act.items.forEach(it => {
+          const el = form.querySelector(`[name="q_${it.id}"]`);
+          answers[it.id] = el ? el.value : "";
+        });
+      } else if (act.type === "true_false") {
+        for (const it of act.items) {
+          const val = document.getElementById("tf_" + it.id).value;
+          if (!val) { alert("Lütfen tüm maddeler için Doğru veya Yanlış seçiniz."); return; }
+          answers[it.id] = val;
+        }
+      } else if (act.type === "mcq") {
+        act.items.forEach(it => {
+          const el = form.querySelector(`[name="q_${it.id}"]:checked`);
+          answers[it.id] = el ? el.value : "";
+        });
+      } else if (act.type === "ordering") {
+        answers.order = orderingState.map(s => s.id);
+      } else if (act.type === "file_checklist") {
+        answers.checklist = Array.from(form.querySelectorAll('input[name="cl_item"]:checked')).map(c => c.value);
+      } else {
+        const el = form.querySelector('[name="q_response"]');
+        answers.response = el ? el.value : "";
+      }
+
+      const btn = document.getElementById("btnSubmitAct");
+      btn.disabled = true;
+      btn.textContent = "Değerlendiriliyor...";
+
+      const res = await fetch("/api/student/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_name: session.class_name,
+          pc_no: session.pc_no,
+          driver_name: session.driver_name,
+          navigator_name: session.navigator_name,
+          activity_id: act.id,
+          answers,
+          file: uploadedFilePayload
+        })
+      });
+      const data = await res.json();
+      btn.textContent = "✅ Yanıtları Gönder ve Kontrol Et";
+
+      if (!res.ok) {
+        alert(data.error || "Gönderim sırasında hata oluştu.");
+        btn.disabled = false;
+        return;
+      }
+
+      currentActivity.submission = {
+        attempt_no: data.attempt_no,
+        max_attempts: data.max_attempts,
+        remaining_attempts: data.remaining_attempts,
+        score: data.score,
+        passed: data.passed,
+        answers,
+        feedback: data,
+        file_name: data.file_name
+      };
+      renderActivityBody(data);
+    }
+
+    init();
+  </script>
+</body>
+</html>

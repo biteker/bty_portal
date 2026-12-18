@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Öğretmen Yönetim Paneli – 5. Sınıf BTY</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">🎓 Öğretmen Paneli – 5. Sınıf BTY</div>
+      <div id="teacherBar" class="session-pill hidden">
+        <select id="globalClassFilter" style="width: auto;" onchange="refreshActiveTab()">
+          <option value="">Tüm Sınıflar</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" onclick="refreshActiveTab()">↻ Yenile</button>
+        <button class="btn btn-secondary btn-sm" onclick="teacherLogout()">Çıkış</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ÖĞRETMEN GİRİŞİ -->
+    <section id="tLoginView" class="card" style="max-width: 440px; margin: 40px auto;">
+      <h2>Öğretmen Girişi</h2>
+      <p class="muted">Sunucuyu başlattığınız terminal penceresinde yazan 6 haneli erişim kodunu giriniz.</p>
+      <form onsubmit="teacherLogin(event)">
+        <label class="field" style="margin-bottom: 12px;">
+          Erişim Kodu
+          <input type="password" id="tPin" placeholder="Örn: 123456" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Panele Giriş Yap</button>
+      </form>
+      <p id="tLoginErr" class="alert danger hidden" style="margin-top: 12px;"></p>
+    </section>
+
+    <!-- ANA PANEL -->
+    <section id="tMainView" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live')">🖥️ Canlı Laboratuvar</button>
+        <button class="tab-btn" id="tabBtnCurr" onclick="switchTab('curr')">📚 6 Tema & Etkinlik Kontrolü</button>
+        <button class="tab-btn" id="tabBtnSubs" onclick="switchTab('subs')">📊 Sonuçlar & CSV</button>
+        <button class="tab-btn" id="tabBtnPcs" onclick="switchTab('pcs')">💻 Bilgisayarlar (IP)</button>
+        <button class="tab-btn" id="tabBtnCls" onclick="switchTab('cls')">🏫 Sınıflar</button>
+      </div>
+
+      <!-- SEKME 1: CANLI 18 PC -->
+      <div id="tabLive">
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="muted">Bağlı Bilgisayar</div>
+            <div class="stat-num" id="stOnline">0 / 18</div>
+          </div>
+          <div class="stat-card">
+            <div class="muted">Aktif Etkinlik</div>
+            <div class="stat-num" id="stActive">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="muted">Toplam Gönderim</div>
+            <div class="stat-num" id="stSubs">0</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="flex-between" style="margin-bottom: 12px;">
+            <div>
+              <h3 style="margin-bottom: 4px;">Laboratuvar Durumu</h3>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label style="font-size:0.86rem; font-weight:600;">🔒 Aktif Ders Sınıfı Kilidi:</label>
+                <select id="activeClassLock" style="width:auto; padding:5px 10px; font-size:0.86rem;" onchange="saveActiveClassLock()">
+                  <option value="">Serbest (Tüm Sınıflar)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="muted">Her 5 sn güncellenir (5 dk hareketsiz PC düşer)</span>
+              <button class="btn btn-secondary btn-sm" onclick="clearSessions()">🧹 Oturumları Temizle</button>
+            </div>
+          </div>
+          <div id="pcGrid" class="pc-grid"></div>
+        </div>
+
+        <div class="card">
+          <h3>Etkinlik Bazlı Başarı ve Zorlanılan Konular</h3>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Etkinlik</th>
+                  <th>Gönderim</th>
+                  <th>Ortalama Puan</th>
+                  <th>Tamamlanma (%)</th>
+                  <th>Ort. Deneme</th>
+                </tr>
+              </thead>
+              <tbody id="actStatsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEKME 2: 6 TEMA KONTROLÜ -->
+      <div id="tabCurr" class="hidden">
+        <div class="alert info">
+          Öğrenciler yalnızca <strong>Aktif</strong> yaptığınız etkinlikleri görebilir. Ders başında o gün işleyeceğiniz etkinlikleri tek tıkla açabilirsiniz.
+        </div>
+        <div id="currThemesContainer"></div>
+      </div>
+
+      <!-- SEKME 3: GÖNDERİMLER & CSV -->
+      <div id="tabSubs" class="hidden">
+        <div class="card">
+          <div class="flex-between" style="margin-bottom: 14px;">
+            <h3>Öğrenci Gönderimleri</h3>
+            <button class="btn btn-success btn-sm" onclick="downloadCsv()">⬇️ Excel (CSV) İndir</button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Sınıf / PC</th>
+                  <th>Sürücü & Kılavuz</th>
+                  <th>Etkinlik</th>
+                  <th>Deneme</th>
+                  <th>Puan</th>
+                  <th>Dosya</th>
+                </tr>
+              </thead>
+              <tbody id="subsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEKME 4: BİLGİSAYARLAR (IP) -->
+      <div id="tabPcs" class="hidden">
+        <div class="card">
+          <h3>Bilgisayar ve IP Eşleştirme Yönetimi</h3>
+          <p class="muted">
+            IP adresi tanımlı bilgisayarlar öğrenci giriş ekranında <strong>otomatik tanınır ve kilitlenir</strong>.
+            Yeni bilgisayar ekleyebilir, mevcut bilgisayarın adını/IP adresini güncelleyebilir veya silebilirsiniz.
+          </p>
+          <form onsubmit="saveComputer(event)" class="form-grid" style="margin-bottom: 18px; align-items: end;">
+            <label class="field">
+              Bilgisayar Kodu
+              <input type="text" id="pcCode" placeholder="Örn: PC-19" required />
+            </label>
+            <label class="field">
+              Bilgisayar Adı (Etiket)
+              <input type="text" id="pcLabel" placeholder="Örn: OGR19" required />
+            </label>
+            <label class="field">
+              Sabit IP Adresi (İsteğe bağlı)
+              <input type="text" id="pcIp" placeholder="Örn: 192.168.23.235" />
+            </label>
+            <div>
+              <button type="submit" class="btn btn-primary" style="width:100%;">💾 Kaydet / Güncelle</button>
+            </div>
+          </form>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Kod</th>
+                  <th>Ad / Etiket</th>
+                  <th>IP Adresi</th>
+                  <th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="pcsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEKME 5: SINIFLAR -->
+      <div id="tabCls" class="hidden">
+        <div class="card" style="max-width: 520px;">
+          <h3>Sınıf Listesi Yönetimi</h3>
+          <form onsubmit="addClass(event)" style="display:flex; gap:8px; margin-bottom:16px;">
+            <input type="text" id="newClassName" placeholder="Örn: 5/E" required />
+            <button type="submit" class="btn btn-primary">Ekle</button>
+          </form>
+          <div id="classesList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let token = sessionStorage.getItem("bty_teacher_token") || "";
+    let activeTab = "live";
+    let pollTimer = null;
+
+    async function apiFetch(url, opts = {}) {
+      opts.headers = Object.assign({}, opts.headers || {}, { "X-Teacher-Token": token });
+      const res = await fetch(url, opts);
+      if (res.status === 401) {
+        teacherLogout();
+        throw new Error("Yetkisiz");
+      }
+      return res;
+    }
+
+    async function teacherLogin(e) {
+      e.preventDefault();
+      const pin = document.getElementById("tPin").value.trim();
+      const errEl = document.getElementById("tLoginErr");
+      errEl.classList.add("hidden");
+      const res = await fetch("/api/teacher/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || "Giriş başarısız.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      token = data.token;
+      sessionStorage.setItem("bty_teacher_token", token);
+      enterPanel();
+    }
+
+    function teacherLogout() {
+      sessionStorage.removeItem("bty_teacher_token");
+      token = "";
+      if (pollTimer) clearInterval(pollTimer);
+      location.reload();
+    }
+
+    async function enterPanel() {
+      document.getElementById("tLoginView").classList.add("hidden");
+      document.getElementById("tMainView").classList.remove("hidden");
+      document.getElementById("teacherBar").classList.remove("hidden");
+      await loadClasses();
+      await refreshActiveTab();
+      pollTimer = setInterval(() => {
+        if (activeTab === "live") loadLiveDashboard();
+      }, 5000);
+    }
+
+    async function loadClasses() {
+      const res = await fetch("/api/config");
+      const data = await res.json();
+      const sel = document.getElementById("globalClassFilter");
+      const current = sel.value;
+      sel.innerHTML = `<option value="">Tüm Sınıflar</option>` +
+        data.classes.map(c => `<option value="${c}" ${c === current ? "selected" : ""}>${c}</option>`).join("");
+
+      const lockSel = document.getElementById("activeClassLock");
+      if (lockSel) {
+        lockSel.innerHTML = `<option value="">Serbest (Tüm Sınıflar)</option>` +
+          data.classes.map(c => `<option value="${c}" ${c === data.locked_class ? "selected" : ""}>${c}</option>`).join("");
+      }
+
+      const listEl = document.getElementById("classesList");
+      listEl.innerHTML = data.classes.map(c => `
+        <div class="order-row">
+          <strong>${c}</strong>
+          <button class="btn btn-danger btn-sm" onclick="deleteClass('${c}')">Sil</button>
+        </div>
+      `).join("");
+
+      renderComputersTable(data.computers || []);
+    }
+
+    function renderComputersTable(computers) {
+      const tbody = document.getElementById("pcsTableBody");
+      if (!tbody) return;
+      tbody.innerHTML = computers.map(c => `
+        <tr>
+          <td><strong>${c.pc_no}</strong></td>
+          <td>${c.label}</td>
+          <td><code>${c.ip_address || "-"}</code></td>
+          <td style="display:flex; gap:6px;">
+            <button class="btn btn-secondary btn-sm" onclick="editComputer('${c.pc_no}', '${c.label}', '${c.ip_address || ""}')">Düzenle</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteComputer('${c.pc_no}')">Sil</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function editComputer(pcNo, label, ip) {
+      document.getElementById("pcCode").value = pcNo;
+      document.getElementById("pcLabel").value = label;
+      document.getElementById("pcIp").value = ip;
+      document.getElementById("pcCode").focus();
+    }
+
+    async function saveComputer(e) {
+      e.preventDefault();
+      const pc_no = document.getElementById("pcCode").value.trim().toUpperCase();
+      const label = document.getElementById("pcLabel").value.trim();
+      const ip_address = document.getElementById("pcIp").value.trim();
+      await apiFetch("/api/teacher/computers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "upsert", pc_no, label, ip_address })
+      });
+      document.getElementById("pcCode").value = "";
+      document.getElementById("pcLabel").value = "";
+      document.getElementById("pcIp").value = "";
+      await loadClasses();
+    }
+
+    async function deleteComputer(pcNo) {
+      if (!confirm(`${pcNo} bilgisayarını listeden kaldırmak istiyor musunuz?`)) return;
+      await apiFetch("/api/teacher/computers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", pc_no: pcNo })
+      });
+      await loadClasses();
+    }
+
+    async function saveActiveClassLock() {
+      const active_class = document.getElementById("activeClassLock").value;
+      await apiFetch("/api/teacher/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active_class })
+      });
+      if (active_class) {
+        document.getElementById("globalClassFilter").value = active_class;
+      }
+      await loadLiveDashboard();
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      ["live", "curr", "subs", "pcs", "cls"].forEach(t => {
+        document.getElementById("tab" + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle("hidden", t !== tab);
+        document.getElementById("tabBtn" + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle("active", t === tab);
+      });
+      refreshActiveTab();
+    }
+
+    async function refreshActiveTab() {
+      if (activeTab === "live") await loadLiveDashboard();
+      else if (activeTab === "curr") await loadTeacherCurriculum();
+      else if (activeTab === "subs") await loadSubmissions();
+      else if (activeTab === "pcs" || activeTab === "cls") await loadClasses();
+    }
+
+    async function loadLiveDashboard() {
+      const cls = document.getElementById("globalClassFilter").value;
+      const q = cls ? `?class_name=${encodeURIComponent(cls)}` : "";
+      const res = await apiFetch("/api/teacher/dashboard" + q);
+      const data = await res.json();
+
+      document.getElementById("stOnline").textContent = `${data.online_pcs} / ${data.pc_total || 18}`;
+      document.getElementById("stActive").textContent = data.active_activity_count;
+      document.getElementById("stSubs").textContent = data.total_submissions;
+
+      document.getElementById("pcGrid").innerHTML = data.pc_grid.map(pc => `
+        <div class="pc-card ${pc.online ? "online" : ""}">
+          <div class="pc-title">
+            <span>${pc.pc_no}${pc.label && pc.label !== pc.pc_no ? ` <small class="muted">${pc.label}</small>` : ""} ${pc.class_name ? `<small class="muted">(${pc.class_name})</small>` : ""}</span>
+            <span style="display:flex; align-items:center; gap:6px;">
+              ${pc.online ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:0.75rem;" title="Oturumu kapat" onclick="clearSessions('${pc.class_name}', '${pc.pc_no}')">×</button>` : ""}
+              <span class="dot ${pc.online ? "online" : ""}"></span>
+            </span>
+          </div>
+          ${pc.online ? `
+            <div style="font-size:0.84rem;">⌨️ ${pc.driver_name}</div>
+            <div style="font-size:0.84rem;">📖 ${pc.navigator_name}</div>
+            <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+              <span class="badge success">✓ ${pc.completed}</span>
+              <span class="badge">Ort: ${pc.avg_score}</span>
+            </div>
+          ` : `<div class="muted" style="font-size:0.82rem;">Henüz giriş yapılmadı</div>`}
+        </div>
+      `).join("");
+
+      const tbody = document.getElementById("actStatsBody");
+      if (!data.activity_stats.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;">Henüz gönderim yok.</td></tr>`;
+      } else {
+        tbody.innerHTML = data.activity_stats.map(st => `
+          <tr>
+            <td><strong>${st.title}</strong></td>
+            <td>${st.submissions}</td>
+            <td><span class="badge ${st.avg_score >= 70 ? "success" : "warn"}">${st.avg_score} / 100</span></td>
+            <td>%${st.pass_rate}</td>
+            <td>${st.avg_attempts}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function loadTeacherCurriculum() {
+      const res = await apiFetch("/api/teacher/curriculum");
+      const data = await res.json();
+      const container = document.getElementById("currThemesContainer");
+      container.innerHTML = data.themes.map(th => {
+        const activeCount = th.activities.filter(a => a.active).length;
+        return `
+          <div class="card">
+            <div class="flex-between" style="margin-bottom: 12px;">
+              <div>
+                <h3 style="margin-bottom: 2px;">${th.id}. TEMA: ${th.title}</h3>
+                <span class="muted">Sayfa ${th.pages} • Aktif: ${activeCount} / ${th.activities.length}</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-success btn-sm" onclick="toggleTheme(${th.id}, true)">Tümünü Aç</button>
+                <button class="btn btn-secondary btn-sm" onclick="toggleTheme(${th.id}, false)">Tümünü Kapat</button>
+              </div>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Sayfa</th>
+                    <th>Etkinlik</th>
+                    <th>Tür</th>
+                    <th>Durum</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${th.activities.map(a => `
+                    <tr>
+                      <td>s.${a.page || "-"}</td>
+                      <td>
+                        <strong>${a.code ? a.code + ": " : ""}${a.title}</strong>
+                        ${a.is_skeleton ? `<span class="badge muted" style="margin-left:6px;">İskelet</span>` : `<span class="badge success" style="margin-left:6px;">Hazır</span>`}
+                      </td>
+                      <td class="muted">${a.type}</td>
+                      <td>
+                        <button class="btn btn-sm ${a.active ? "btn-success" : "btn-secondary"}"
+                          onclick="toggleActivity('${a.id}', ${!a.active})">
+                          ${a.active ? "● Aktif" : "○ Kapalı"}
+                        </button>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function toggleActivity(activityId, active) {
+      await apiFetch("/api/teacher/toggle-activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activity_id: activityId, active })
+      });
+      await loadTeacherCurriculum();
+    }
+
+    async function toggleTheme(themeId, active) {
+      await apiFetch("/api/teacher/toggle-activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme_id: themeId, active })
+      });
+      await loadTeacherCurriculum();
+    }
+
+    async function loadSubmissions() {
+      const cls = document.getElementById("globalClassFilter").value;
+      const q = cls ? `?class_name=${encodeURIComponent(cls)}` : "";
+      const res = await apiFetch("/api/teacher/submissions" + q);
+      const data = await res.json();
+      const tbody = document.getElementById("subsBody");
+      if (!data.submissions.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">Gönderim bulunamadı.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = data.submissions.map(s => `
+        <tr>
+          <td class="muted">${s.created_at}</td>
+          <td><strong>${s.class_name}</strong> • ${s.pc_no}</td>
+          <td>⌨️ ${s.driver_name}<br/>📖 ${s.navigator_name}</td>
+          <td>${s.activity_title}</td>
+          <td>${s.attempt_no}/${s.max_attempts}</td>
+          <td><span class="badge ${s.passed ? "success" : "warn"}">${s.score}/100</span></td>
+          <td>${s.file_name ? `<a class="btn btn-secondary btn-sm" href="/api/teacher/file/${encodeURIComponent(s.file_name)}?token=${encodeURIComponent(token)}">İndir</a>` : "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function downloadCsv() {
+      const cls = document.getElementById("globalClassFilter").value;
+      const q = new URLSearchParams({ token });
+      if (cls) q.set("class_name", cls);
+      window.location.href = `/api/teacher/export.csv?${q}`;
+    }
+
+    async function addClass(e) {
+      e.preventDefault();
+      const inp = document.getElementById("newClassName");
+      await apiFetch("/api/teacher/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", name: inp.value.trim() })
+      });
+      inp.value = "";
+      await loadClasses();
+    }
+
+    async function deleteClass(name) {
+      if (!confirm(`${name} sınıfını listeden kaldırmak istiyor musunuz?`)) return;
+      await apiFetch("/api/teacher/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", name })
+      });
+      await loadClasses();
+    }
+
+    async function clearSessions(className = "", pcNo = "") {
+      const msg = pcNo
+        ? `${pcNo} oturumunu kapatmak istiyor musunuz? (Puanlar silinmez)`
+        : "Tüm aktif bilgisayar oturumlarını temizlemek istiyor musunuz? (Gönderilen puanlar silinmez)";
+      if (!confirm(msg)) return;
+      const cls = className || document.getElementById("globalClassFilter").value;
+      await apiFetch("/api/teacher/clear-sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: cls, pc_no: pcNo })
+      });
+      await loadLiveDashboard();
+    }
+
+    if (token) enterPanel();
+  </script>
+</body>
+</html>
