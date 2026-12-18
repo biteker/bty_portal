@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: bty-portal
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python3 server.py
+    envVars:
+      - key: TEACHER_PIN
+        value: "123456"

@@ -10,14 +10,22 @@
 - **Öğretmen Canlı Panosu (`/ogretmen`):** 18 bilgisayarın anlık durumu, etkinlik açma/kapatma, zorlanılan etkinlik analizi, dosya indirme ve Excel uyumlu CSV dışa aktarım.
 
 ## Başlatma
+
+### Pardus / Linux
 ```bash
 cd /home/pardus/Belgeler/Ogretmenlik/bty_portal
-python3 server.py
-```
-veya:
-```bash
 ./baslat.sh
 ```
+
+### Windows
+Klasör içindeki `Baslat.bat` dosyasına çift tıklayın (Python 3 kurulu olmalıdır).
+
+### Render.com Üzerinde Yayınlama
+1. [render.com](https://render.com) hesabınızla giriş yapıp **New + → Blueprint** (veya **Web Service**) seçin.
+2. GitHub'daki `bty_portal` deponuzu seçin (`render.yaml` ayarları otomatik algılar).
+3. **Environment** sekmesinden `TEACHER_PIN` değerini kendi öğretmen şifrenizle değiştirin.
+4. Oluşan `https://...onrender.com` adresinden öğrenci ekranına, `/ogretmen` adresinden öğretmen paneline erişebilirsiniz.
+
 Terminalde görünen **LAN adresini** öğrencilere, **6 haneli erişim kodunu** ise `/ogretmen` sayfasında kendiniz için kullanınız.
 
 ## Etkinlik Ekleme / Düzenleme
