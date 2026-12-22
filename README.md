@@ -1,13 +1,47 @@
 # 5. Sınıf BTY – Yerel Ağ (LAN) Etkinlik ve Değerlendirme Portalı
 
-18 bilgisayar – 36 öğrenci (her bilgisayarda 2 öğrenci: **Sürücü** ve **Kılavuz**) düzenine göre tasarlanmış, internet ve ek kurulum gerektirmeyen yerel ağ etkinlik portalı.
+18 bilgisayar – 36 öğrenci (her bilgisayarda 2 öğrenci: **Sürücü** ve **Kılavuz**) laboratuvar düzeni için tasarlanmış, internet ve harici paket kurulumu gerektirmeyen yerel ağ (LAN) etkinlik ve sınıf takip portalı.
 
-## Özellikler
-- **Sıfır Bağımlılık:** Yalnızca Python 3 (Pardus / Linux / Windows) ile çalışır; veriler `portal.db` (SQLite) dosyasında saklanır.
-- **Tüm 6 Tema İskeleti:** 5. Sınıf BTY kitabındaki 6 temanın **95 etkinliği** sayfa numaralarıyla birlikte hazır. Her temada kitaptan birebir alınmış tam otomatik örnek etkinlikler ve kolayca genişletilebilir iskeletler bulunur.
-- **Ortak Oturum & Rol Değişimi:** Her bilgisayarda 2 öğrenci aynı anda giriş yapar, etkinlik bitiminde tek tıkla Sürücü/Kılavuz rollerini değiştirir.
-- **Otomatik Değerlendirme + 2 Düzeltme Hakkı:** İlk gönderim + 2 düzeltme (toplam 3 deneme). Hatalı maddelerde ipucu verilir; tam puan alındığında veya 3. denemede doğru cevaplar açılır.
-- **Öğretmen Canlı Panosu (`/ogretmen`):** 18 bilgisayarın anlık durumu, etkinlik açma/kapatma, zorlanılan etkinlik analizi, dosya indirme ve Excel uyumlu CSV dışa aktarım.
+---
+
+## Temel Özellikler
+
+### Öğrenci Tarafı (`/`)
+- **Sıfır Bağımlılık:** Yalnızca Python 3 standart kütüphanesi ve SQLite (`portal.db`) ile Pardus, Linux ve Windows üzerinde anında çalışır.
+- **95 Tam Otomatik Etkinlik (6 Tema):** 5. Sınıf BTY ders kitabındaki 6 temanın **95 etkinliğinin tamamı** (Performans Görevleri ve Tema Sonu Değerlendirmeleri dâhil) sayfa numaraları ve cevap anahtarlarıyla hazırdır.
+- **Ortak Oturum & Rol Değişimi:** Her bilgisayarda iki öğrenci (**⌨️ Sürücü** ve **📖 Kılavuz**) birlikte giriş yapar; etkinlik bitiminde tek tıkla rol değiştirme önerisi sunulur.
+- **IP Tabanlı Otomatik PC Tanıma & Sınıf Kilidi:** Sabit IP tanımlı laboratuvar bilgisayarları otomatik tanınır ve kilitlenir; öğretmen o dersin sınıfını kilitleyerek yanlış sınıf seçimini önler.
+- **Kesintisiz Giriş & Tek Tıkla Devam:** Tarayıcı yanlışlıkla kapatılıp açıldığında aynı bilgisayar için **"▶️ Tek Tıkla Devam Et"** seçeneği çıkar; etkinlik ilerlemesi ve deneme hakları bilgisayar bazında korunur.
+- **Otomatik Değerlendirme + 2 Düzeltme Hakkı:** İlk gönderim + 2 düzeltme (toplam 3 deneme). İlk iki denemede hatalı maddelerde ipucu verilir; tam puan alındığında veya 3. denemede kesin sonuç ve doğru cevaplar gösterilir.
+
+### Öğretmen Yönetim Paneli (`/ogretmen`)
+- **🖥️ Canlı Laboratuvar:** 18 bilgisayarın 5 saniyede bir güncellenen anlık bağlantı durumu, her kartta o ders aktif olan etkinliklerin mini durum etiketleri (`✓`, `…`, `!`), aktif ders sınıfı kilidi ve tek tıkla oturum temizleme.
+- **📈 Bilgisayar Bazlı İlerleme Matrisi & Geçmiş Haftalar:**
+  - **Aktif Etkinlikler**, **Haftaya Göre** (tarihlerden otomatik haftalık gruplama), **Temaya Göre** (kapalı etkinlikler dâhil) ve **Dönem Özeti** görünümleri.
+  - Renkli puan hücrelerine tıklayarak **Detaylı Cevap İnceleme** (öğrencinin her soruya verdiği yanıt, doğru cevap, yüklenen dosya) ve **🔄 Deneme Hakkını Sıfırlama**.
+  - Bilgisayar adına veya canlı PC kartına tıklayarak **Bilgisayar İlerleme Karnesi** (geçmiş haftaların kronolojik dökümü ve eksik/yapılmayan etkinlikler).
+  - Dönem özetini tek tıkla Excel uyumlu (UTF-8 BOM) CSV olarak dışa aktarma.
+- **📚 6 Tema & Etkinlik Kontrolü + Önizle / Düzenle:**
+  - Ders başında işlenecek etkinlikleri tek tek veya tema bazlı açma/kapatma.
+  - **👁️ Önizle & Test Et (Sandbox):** Kapalı etkinlikler dâhil her etkinliği veritabanına kayıt yazmadan ve deneme sınırı olmadan öğrenci gözüyle test etme; tek anahtarla **🔑 Cevap Anahtarı ve İpuçlarını** satır içi görüntüleme.
+  - **✏️ Panelden Doğrudan Düzenleme:** `curriculum.json` dosyasını elle açmadan başlık, yönerge, soru, şık, doğru cevap, ipucu ve anahtar kelimeleri tarayıcıdan düzenleyip (otomatik yedek alarak) kaydetme.
+- **📊 Sonuçlar & CSV:** Etkinlik filtresi, PC/öğrenci arama, *"Sadece son denemeyi göster"* seçeneği, seçili etkinliği henüz yapmayan bilgisayarlar listesi, dosya indirme ve Excel uyumlu CSV dışa aktarım.
+- **💻 Bilgisayarlar (IP) & 🏫 Sınıflar:** Laboratuvar bilgisayarlarının kod/etiket/IP eşleştirmelerini ve sınıf listesini panelden yönetme.
+
+---
+
+## Desteklenen Etkinlik Türleri
+
+| Tür | Açıklama |
+| :--- | :--- |
+| `matching` | Eşleştirme / Sınıflandırma |
+| `true_false` | Doğru / Yanlış |
+| `mcq` | Çoktan Seçmeli *(Tema Sonu Değerlendirmeleri dâhil)* |
+| `ordering` | Algoritma / İşlem Adımı Sıralama |
+| `keywords` | Anahtar Kavram + Kelime Sayısı Kontrollü Açık Uçlu |
+| `file_checklist` | Dijital Ürün Dosya Teslimi + Öz-Değerlendirme Kontrol Listesi |
+
+---
 
 ## Başlatma
 
@@ -20,19 +54,15 @@ cd /home/pardus/Belgeler/Ogretmenlik/bty_portal
 ### Windows
 Klasör içindeki `Baslat.bat` dosyasına çift tıklayın (Python 3 kurulu olmalıdır).
 
-### Render.com Üzerinde Yayınlama
+Terminalde görünen **LAN adresini** (`http://<IP>:8000`) öğrenci bilgisayarlarında, **6 haneli erişim kodunu** ise öğretmen bilgisayarında `http://localhost:8000/ogretmen` adresinde kullanınız.
+
+### Render.com Üzerinde Yayınlama (İsteğe Bağlı)
 1. [render.com](https://render.com) hesabınızla giriş yapıp **New + → Blueprint** (veya **Web Service**) seçin.
 2. GitHub'daki `bty_portal` deponuzu seçin (`render.yaml` ayarları otomatik algılar).
 3. **Environment** sekmesinden `TEACHER_PIN` değerini kendi öğretmen şifrenizle değiştirin.
 4. Oluşan `https://...onrender.com` adresinden öğrenci ekranına, `/ogretmen` adresinden öğretmen paneline erişebilirsiniz.
 
-Terminalde görünen **LAN adresini** öğrencilere, **6 haneli erişim kodunu** ise `/ogretmen` sayfasında kendiniz için kullanınız.
+---
 
-## Etkinlik Ekleme / Düzenleme
-`curriculum.json` dosyasını düzenleyerek iskelet etkinlikleri şu 6 otomatik türden birine kolayca dönüştürebilirsiniz:
-- `matching` (Eşleştirme)
-- `true_false` (Doğru / Yanlış)
-- `mcq` (Çoktan Seçmeli)
-- `ordering` (Algoritma / Adım Sıralama)
-- `keywords` (Anahtar Kavramlı Açık Uçlu)
-- `file_checklist` (Dosya Yükleme + Öz-Değerlendirme Kontrol Listesi)
+## Veri Gizliliği
+Öğrenci gönderimleri (`portal.db`), yüklenen dosyalar (`uploads/`) ve otomatik yedekler (`backups/`) yalnızca yerel bilgisayarda tutulur; `.gitignore` ile sürüm kontrolü dışında bırakılmıştır.

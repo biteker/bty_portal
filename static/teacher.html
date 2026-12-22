@@ -39,6 +39,7 @@
     <section id="tMainView" class="hidden">
       <div class="tabs">
         <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live')">🖥️ Canlı Laboratuvar</button>
+        <button class="tab-btn" id="tabBtnMatrix" onclick="switchTab('matrix')">📈 İlerleme Matrisi</button>
         <button class="tab-btn" id="tabBtnCurr" onclick="switchTab('curr')">📚 6 Tema & Etkinlik Kontrolü</button>
         <button class="tab-btn" id="tabBtnSubs" onclick="switchTab('subs')">📊 Sonuçlar & CSV</button>
         <button class="tab-btn" id="tabBtnPcs" onclick="switchTab('pcs')">💻 Bilgisayarlar (IP)</button>
@@ -74,7 +75,7 @@
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span class="muted">Her 5 sn güncellenir (5 dk hareketsiz PC düşer)</span>
+              <span class="muted">Her 5 sn güncellenir • Karta tıklayınca PC karnesi açılır</span>
               <button class="btn btn-secondary btn-sm" onclick="clearSessions()">🧹 Oturumları Temizle</button>
             </div>
           </div>
@@ -100,21 +101,64 @@
         </div>
       </div>
 
-      <!-- SEKME 2: 6 TEMA KONTROLÜ -->
+      <!-- SEKME 2: İLERLEME MATRİSİ & GEÇMİŞ HAFTALAR -->
+      <div id="tabMatrix" class="hidden">
+        <div class="card">
+          <div class="flex-between" style="margin-bottom: 14px;">
+            <div>
+              <h3 style="margin-bottom: 4px;">Bilgisayar Bazlı İlerleme Matrisi</h3>
+              <span class="muted">PC adına tıklayınca geçmiş haftalar karnesi, puan hücresine tıklayınca öğrenci cevapları açılır.</span>
+            </div>
+            <button id="btnExportSummary" class="btn btn-success btn-sm hidden" onclick="downloadSummaryCsv()">⬇️ Dönem Özeti CSV</button>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom: 14px;">
+            <button class="tab-btn active" id="scopeBtnActive" onclick="setMatrixScope('active')">🟢 Aktif Etkinlikler</button>
+            <button class="tab-btn" id="scopeBtnWeek" onclick="setMatrixScope('week')">📅 Haftaya Göre</button>
+            <button class="tab-btn" id="scopeBtnTheme" onclick="setMatrixScope('theme')">📚 Temaya Göre</button>
+            <button class="tab-btn" id="scopeBtnSummary" onclick="setMatrixScope('summary')">📊 Dönem Özeti</button>
+
+            <select id="matrixWeekSelect" class="hidden" style="width:auto; min-width: 210px; padding:7px 10px;" onchange="loadMatrix()"></select>
+            <select id="matrixThemeSelect" class="hidden" style="width:auto; min-width: 210px; padding:7px 10px;" onchange="loadMatrix()"></select>
+          </div>
+
+          <div id="matrixLegend" class="muted" style="margin-bottom:10px; font-size:0.82rem;">
+            <span class="badge success">100</span> Tamamlandı &nbsp;
+            <span class="badge warn">60 (1/3)</span> Devam / Düzeltme Hakkı Var &nbsp;
+            <span class="badge danger">40 (3/3)</span> Hak Bitti &nbsp;
+            <span class="badge muted">—</span> Henüz Yapılmadı
+          </div>
+
+          <div id="matrixContainer"></div>
+        </div>
+      </div>
+
+      <!-- SEKME 3: 6 TEMA KONTROLÜ -->
       <div id="tabCurr" class="hidden">
         <div class="alert info">
-          Öğrenciler yalnızca <strong>Aktif</strong> yaptığınız etkinlikleri görebilir. Ders başında o gün işleyeceğiniz etkinlikleri tek tıkla açabilirsiniz.
+          Öğrenciler yalnızca <strong>Aktif</strong> yaptığınız etkinlikleri görebilir. Kapalı etkinlikleri de <strong>👁️ Önizle / Test Et</strong> ile veritabanını kirletmeden deneyebilir veya <strong>✏️ Düzenle</strong> ile doğrudan değiştirebilirsiniz.
         </div>
         <div id="currThemesContainer"></div>
       </div>
 
-      <!-- SEKME 3: GÖNDERİMLER & CSV -->
+      <!-- SEKME 4: GÖNDERİMLER & CSV -->
       <div id="tabSubs" class="hidden">
         <div class="card">
           <div class="flex-between" style="margin-bottom: 14px;">
             <h3>Öğrenci Gönderimleri</h3>
             <button class="btn btn-success btn-sm" onclick="downloadCsv()">⬇️ Excel (CSV) İndir</button>
           </div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px;">
+            <select id="subsActivityFilter" style="width:auto; max-width:320px; padding:7px 10px;" onchange="loadSubmissions()">
+              <option value="">Tüm Etkinlikler</option>
+            </select>
+            <input type="text" id="subsSearchInput" placeholder="PC veya öğrenci adı ara..." style="width:auto; min-width:200px; padding:7px 10px;" oninput="debouncedLoadSubs()" />
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.88rem; font-weight:600; cursor:pointer;">
+              <input type="checkbox" id="subsLatestOnly" checked onchange="loadSubmissions()" />
+              Sadece son denemeyi göster
+            </label>
+          </div>
+          <div id="subsMissingBox" class="alert warn hidden"></div>
           <div style="overflow-x: auto;">
             <table>
               <thead>
@@ -125,7 +169,7 @@
                   <th>Etkinlik</th>
                   <th>Deneme</th>
                   <th>Puan</th>
-                  <th>Dosya</th>
+                  <th>Dosya / İncele</th>
                 </tr>
               </thead>
               <tbody id="subsBody"></tbody>
@@ -134,7 +178,7 @@
         </div>
       </div>
 
-      <!-- SEKME 4: BİLGİSAYARLAR (IP) -->
+      <!-- SEKME 5: BİLGİSAYARLAR (IP) -->
       <div id="tabPcs" class="hidden">
         <div class="card">
           <h3>Bilgisayar ve IP Eşleştirme Yönetimi</h3>
@@ -175,7 +219,7 @@
         </div>
       </div>
 
-      <!-- SEKME 5: SINIFLAR -->
+      <!-- SEKME 6: SINIFLAR -->
       <div id="tabCls" class="hidden">
         <div class="card" style="max-width: 520px;">
           <h3>Sınıf Listesi Yönetimi</h3>
@@ -189,10 +233,99 @@
     </section>
   </main>
 
+  <!-- MODAL 1: ETKİNLİK ÖNİZLEME / TEST ET & DÜZENLE -->
+  <div id="actModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('actModal')">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <strong id="actModalTitle" style="font-size:1.05rem;">Etkinlik Önizleme</strong>
+          <div id="actModalSub" class="muted" style="font-size:0.82rem;"></div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="btn btn-sm btn-primary" id="btnModePreview" onclick="switchActModalMode('preview')">👁️ Önizle & Test Et</button>
+          <button class="btn btn-sm btn-secondary" id="btnModeEdit" onclick="switchActModalMode('edit')">✏️ Düzenle</button>
+          <button class="btn btn-sm btn-secondary" onclick="closeModal('actModal')">✕</button>
+        </div>
+      </div>
+      <div id="actModalBody" class="modal-body"></div>
+      <div id="actModalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: DETAYLI CEVAP İNCELEME & DENEME SIFIRLAMA -->
+  <div id="detailModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('detailModal')">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <strong id="detailModalTitle" style="font-size:1.05rem;">Gönderim Detayı</strong>
+          <div id="detailModalSub" class="muted" style="font-size:0.82rem;"></div>
+        </div>
+        <button class="btn btn-sm btn-secondary" onclick="closeModal('detailModal')">✕</button>
+      </div>
+      <div id="detailModalBody" class="modal-body"></div>
+      <div id="detailModalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: BİLGİSAYAR İLERLEME KARNESİ -->
+  <div id="pcModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('pcModal')">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <strong id="pcModalTitle" style="font-size:1.05rem;">Bilgisayar İlerleme Karnesi</strong>
+          <div id="pcModalSub" class="muted" style="font-size:0.82rem;"></div>
+        </div>
+        <button class="btn btn-sm btn-secondary" onclick="closeModal('pcModal')">✕</button>
+      </div>
+      <div id="pcModalBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <span class="muted">Geçmiş haftalardaki tüm çalışmalar kronolojik sıralanmıştır.</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('pcModal')">Kapat</button>
+      </div>
+    </div>
+  </div>
+
   <script>
+    const TYPE_LABELS = {
+      matching: "Eşleştirme",
+      true_false: "Doğru / Yanlış",
+      mcq: "Çoktan Seçmeli",
+      ordering: "Sıralama",
+      keywords: "Kavramlı Açık Uçlu",
+      file_checklist: "Dosya Teslimi + Kontrol Listesi",
+      skeleton: "Ortak Çalışma"
+    };
+
     let token = sessionStorage.getItem("bty_teacher_token") || "";
     let activeTab = "live";
     let pollTimer = null;
+    let matrixScope = "active";
+    let subsDebounce = null;
+    let curriculumCache = [];
+
+    // Preview/Edit modal state
+    let modalActivity = null;
+    let modalTheme = null;
+    let modalMode = "preview";
+    let showAnswerKey = true;
+    let previewOrdering = [];
+    let previewFeedback = null;
+    let previewAnswers = {};
+
+    // Detail modal state
+    let detailContext = null;
+
+    function esc(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
+    function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
 
     async function apiFetch(url, opts = {}) {
       opts.headers = Object.assign({}, opts.headers || {}, { "X-Teacher-Token": token });
@@ -237,10 +370,30 @@
       document.getElementById("tMainView").classList.remove("hidden");
       document.getElementById("teacherBar").classList.remove("hidden");
       await loadClasses();
+      await loadCurriculumFilterOptions();
       await refreshActiveTab();
       pollTimer = setInterval(() => {
         if (activeTab === "live") loadLiveDashboard();
       }, 5000);
+    }
+
+    async function loadCurriculumFilterOptions() {
+      try {
+        const res = await apiFetch("/api/teacher/curriculum");
+        const data = await res.json();
+        curriculumCache = data.themes || [];
+        const sel = document.getElementById("subsActivityFilter");
+        const curVal = sel.value;
+        let opts = `<option value="">Tüm Etkinlikler</option>`;
+        curriculumCache.forEach(th => {
+          opts += `<optgroup label="${th.id}. Tema: ${esc(th.title)}">`;
+          th.activities.forEach(a => {
+            opts += `<option value="${esc(a.id)}" ${a.id === curVal ? "selected" : ""}>${esc(a.code ? a.code + " - " : "")}${esc(a.title)} (s.${a.page || "-"})</option>`;
+          });
+          opts += `</optgroup>`;
+        });
+        sel.innerHTML = opts;
+      } catch (e) {}
     }
 
     async function loadClasses() {
@@ -249,19 +402,19 @@
       const sel = document.getElementById("globalClassFilter");
       const current = sel.value;
       sel.innerHTML = `<option value="">Tüm Sınıflar</option>` +
-        data.classes.map(c => `<option value="${c}" ${c === current ? "selected" : ""}>${c}</option>`).join("");
+        data.classes.map(c => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(c)}</option>`).join("");
 
       const lockSel = document.getElementById("activeClassLock");
       if (lockSel) {
         lockSel.innerHTML = `<option value="">Serbest (Tüm Sınıflar)</option>` +
-          data.classes.map(c => `<option value="${c}" ${c === data.locked_class ? "selected" : ""}>${c}</option>`).join("");
+          data.classes.map(c => `<option value="${esc(c)}" ${c === data.locked_class ? "selected" : ""}>${esc(c)}</option>`).join("");
       }
 
       const listEl = document.getElementById("classesList");
       listEl.innerHTML = data.classes.map(c => `
         <div class="order-row">
-          <strong>${c}</strong>
-          <button class="btn btn-danger btn-sm" onclick="deleteClass('${c}')">Sil</button>
+          <strong>${esc(c)}</strong>
+          <button class="btn btn-danger btn-sm" onclick="deleteClass('${esc(c)}')">Sil</button>
         </div>
       `).join("");
 
@@ -273,12 +426,12 @@
       if (!tbody) return;
       tbody.innerHTML = computers.map(c => `
         <tr>
-          <td><strong>${c.pc_no}</strong></td>
-          <td>${c.label}</td>
-          <td><code>${c.ip_address || "-"}</code></td>
+          <td><strong>${esc(c.pc_no)}</strong></td>
+          <td>${esc(c.label)}</td>
+          <td><code>${esc(c.ip_address || "-")}</code></td>
           <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editComputer('${c.pc_no}', '${c.label}', '${c.ip_address || ""}')">Düzenle</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteComputer('${c.pc_no}')">Sil</button>
+            <button class="btn btn-secondary btn-sm" onclick="editComputer('${esc(c.pc_no)}', '${esc(c.label)}', '${esc(c.ip_address || "")}')">Düzenle</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteComputer('${esc(c.pc_no)}')">Sil</button>
           </td>
         </tr>
       `).join("");
@@ -332,20 +485,23 @@
 
     function switchTab(tab) {
       activeTab = tab;
-      ["live", "curr", "subs", "pcs", "cls"].forEach(t => {
-        document.getElementById("tab" + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle("hidden", t !== tab);
-        document.getElementById("tabBtn" + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle("active", t === tab);
+      ["live", "matrix", "curr", "subs", "pcs", "cls"].forEach(t => {
+        const cap = t.charAt(0).toUpperCase() + t.slice(1);
+        document.getElementById("tab" + cap).classList.toggle("hidden", t !== tab);
+        document.getElementById("tabBtn" + cap).classList.toggle("active", t === tab);
       });
       refreshActiveTab();
     }
 
     async function refreshActiveTab() {
       if (activeTab === "live") await loadLiveDashboard();
+      else if (activeTab === "matrix") await loadMatrix();
       else if (activeTab === "curr") await loadTeacherCurriculum();
       else if (activeTab === "subs") await loadSubmissions();
       else if (activeTab === "pcs" || activeTab === "cls") await loadClasses();
     }
 
+    /* ======================== CANLI LABORATUVAR ======================== */
     async function loadLiveDashboard() {
       const cls = document.getElementById("globalClassFilter").value;
       const q = cls ? `?class_name=${encodeURIComponent(cls)}` : "";
@@ -356,25 +512,37 @@
       document.getElementById("stActive").textContent = data.active_activity_count;
       document.getElementById("stSubs").textContent = data.total_submissions;
 
-      document.getElementById("pcGrid").innerHTML = data.pc_grid.map(pc => `
-        <div class="pc-card ${pc.online ? "online" : ""}">
-          <div class="pc-title">
-            <span>${pc.pc_no}${pc.label && pc.label !== pc.pc_no ? ` <small class="muted">${pc.label}</small>` : ""} ${pc.class_name ? `<small class="muted">(${pc.class_name})</small>` : ""}</span>
-            <span style="display:flex; align-items:center; gap:6px;">
-              ${pc.online ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:0.75rem;" title="Oturumu kapat" onclick="clearSessions('${pc.class_name}', '${pc.pc_no}')">×</button>` : ""}
-              <span class="dot ${pc.online ? "online" : ""}"></span>
-            </span>
-          </div>
-          ${pc.online ? `
-            <div style="font-size:0.84rem;">⌨️ ${pc.driver_name}</div>
-            <div style="font-size:0.84rem;">📖 ${pc.navigator_name}</div>
-            <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
-              <span class="badge success">✓ ${pc.completed}</span>
-              <span class="badge">Ort: ${pc.avg_score}</span>
+      document.getElementById("pcGrid").innerHTML = data.pc_grid.map(pc => {
+        const chips = (pc.active_statuses || []).slice(0, 8).map(st => {
+          const icon = st.status === "passed" ? "✓" : (st.status === "retry" ? "…" : (st.status === "failed" ? "!" : ""));
+          const tip = `${st.title}: ${st.score !== null ? st.score + "/100 (" + st.attempt_no + "/" + st.max_attempts + ")" : "Henüz yapılmadı"}`;
+          const clickAttr = st.score !== null
+            ? `onclick="event.stopPropagation(); openSubmissionDetail('${esc(pc.class_name || cls)}', '${esc(pc.pc_no)}', '${esc(st.id)}')"`
+            : "";
+          return `<span class="mini-chip ${st.status}" title="${esc(tip)}" ${clickAttr}>${esc(st.short)}${icon ? " " + icon : ""}</span>`;
+        }).join("");
+
+        return `
+          <div class="pc-card clickable ${pc.online ? "online" : ""}" onclick="openPcHistory('${esc(pc.pc_no)}', '${esc(pc.class_name || cls)}')">
+            <div class="pc-title">
+              <span>${esc(pc.pc_no)}${pc.label && pc.label !== pc.pc_no ? ` <small class="muted">${esc(pc.label)}</small>` : ""} ${pc.class_name ? `<small class="muted">(${esc(pc.class_name)})</small>` : ""}</span>
+              <span style="display:flex; align-items:center; gap:6px;">
+                ${pc.online ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:0.75rem;" title="Oturumu kapat" onclick="event.stopPropagation(); clearSessions('${esc(pc.class_name)}', '${esc(pc.pc_no)}')">×</button>` : ""}
+                <span class="dot ${pc.online ? "online" : ""}"></span>
+              </span>
             </div>
-          ` : `<div class="muted" style="font-size:0.82rem;">Henüz giriş yapılmadı</div>`}
-        </div>
-      `).join("");
+            ${pc.online ? `
+              <div style="font-size:0.84rem;">⌨️ ${esc(pc.driver_name)}</div>
+              <div style="font-size:0.84rem;">📖 ${esc(pc.navigator_name)}</div>
+              <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span class="badge success">✓ ${pc.completed}</span>
+                <span class="badge">Ort: ${pc.avg_score}</span>
+              </div>
+            ` : `<div class="muted" style="font-size:0.82rem;">Henüz giriş yapılmadı</div>`}
+            ${chips ? `<div class="mini-chips">${chips}</div>` : ""}
+          </div>
+        `;
+      }).join("");
 
       const tbody = document.getElementById("actStatsBody");
       if (!data.activity_stats.length) {
@@ -382,7 +550,7 @@
       } else {
         tbody.innerHTML = data.activity_stats.map(st => `
           <tr>
-            <td><strong>${st.title}</strong></td>
+            <td><button class="link-btn" onclick="openActivityModal('${esc(st.activity_id)}', 'preview')">${esc(st.title)}</button></td>
             <td>${st.submissions}</td>
             <td><span class="badge ${st.avg_score >= 70 ? "success" : "warn"}">${st.avg_score} / 100</span></td>
             <td>%${st.pass_rate}</td>
@@ -392,9 +560,151 @@
       }
     }
 
+    /* ======================== İLERLEME MATRİSİ ======================== */
+    function setMatrixScope(scope) {
+      matrixScope = scope;
+      ["active", "week", "theme", "summary"].forEach(s => {
+        const cap = s.charAt(0).toUpperCase() + s.slice(1);
+        document.getElementById("scopeBtn" + cap).classList.toggle("active", s === scope);
+      });
+      document.getElementById("matrixWeekSelect").classList.toggle("hidden", scope !== "week");
+      document.getElementById("matrixThemeSelect").classList.toggle("hidden", scope !== "theme");
+      document.getElementById("btnExportSummary").classList.toggle("hidden", scope !== "summary");
+      document.getElementById("matrixLegend").classList.toggle("hidden", scope === "summary");
+      loadMatrix();
+    }
+
+    async function loadMatrix() {
+      const cls = document.getElementById("globalClassFilter").value;
+      const weekSel = document.getElementById("matrixWeekSelect");
+      const themeSel = document.getElementById("matrixThemeSelect");
+      const q = new URLSearchParams({ scope: matrixScope });
+      if (cls) q.set("class_name", cls);
+      if (matrixScope === "week" && weekSel.value) q.set("week", weekSel.value);
+      if (matrixScope === "theme" && themeSel.value) q.set("theme_id", themeSel.value);
+
+      const res = await apiFetch("/api/teacher/matrix?" + q.toString());
+      const data = await res.json();
+
+      // Haftalar dropdown'ını doldur
+      if (data.available_weeks && data.available_weeks.length) {
+        weekSel.innerHTML = data.available_weeks.map(w =>
+          `<option value="${esc(w.key)}" ${w.key === data.selected_week ? "selected" : ""}>📅 ${esc(w.label)} (${w.activity_count} etkinlik)</option>`
+        ).join("");
+      } else {
+        weekSel.innerHTML = `<option value="">Henüz haftalık kayıt yok</option>`;
+      }
+
+      // Temalar dropdown'ını doldur
+      if (data.themes && data.themes.length) {
+        themeSel.innerHTML = data.themes.map(th =>
+          `<option value="${th.id}" ${String(th.id) === String(data.selected_theme_id) ? "selected" : ""}>${th.id}. Tema: ${esc(th.title)} (${th.total})</option>`
+        ).join("");
+      }
+
+      const container = document.getElementById("matrixContainer");
+
+      if (matrixScope === "summary") {
+        const themes = data.themes || [];
+        const rows = data.summary_rows || [];
+        container.innerHTML = `
+          <div class="matrix-wrap">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th>Bilgisayar / Son Grup</th>
+                  ${themes.map(th => `<th title="${esc(th.title)}">${th.id}. Tema</th>`).join("")}
+                  <th>Toplam Tamam</th>
+                  <th>Genel Ort.</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td>
+                      <button class="link-btn" onclick="openPcHistory('${esc(r.pc_no)}', '${esc(cls)}')">${esc(r.pc_no)}</button>
+                      <small class="muted">${esc(r.label !== r.pc_no ? r.label : "")}</small>
+                      ${r.driver_name ? `<div class="muted" style="font-size:0.75rem;">${esc(r.driver_name)} & ${esc(r.navigator_name)}</div>` : ""}
+                    </td>
+                    ${themes.map(th => {
+                      const st = r.themes[String(th.id)] || { done: 0, attempted: 0, total: th.total, avg: null };
+                      const clsBadge = st.done > 0 ? (st.done === st.total ? "done" : "retry") : "none";
+                      return `<td><span class="matrix-cell ${clsBadge}" style="cursor:default;">${st.done}/${st.total}${st.avg !== null ? ` (${st.avg})` : ""}</span></td>`;
+                    }).join("")}
+                    <td><strong>${r.total_done}</strong> <small class="muted">/ ${r.total_attempted} deneme</small></td>
+                    <td>${r.overall_avg !== null ? `<span class="badge ${r.overall_avg >= 70 ? "success" : "warn"}">${r.overall_avg}</span>` : `<span class="muted">—</span>`}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+        return;
+      }
+
+      const cols = data.columns || [];
+      if (!cols.length) {
+        const msg = matrixScope === "active"
+          ? "Şu anda aktif etkinlik yok. '6 Tema & Etkinlik Kontrolü' sekmesinden etkinlik açabilir veya 'Temaya Göre' / 'Haftaya Göre' seçebilirsiniz."
+          : "Bu kapsamda gösterilecek etkinlik bulunamadı.";
+        container.innerHTML = `<div class="alert info">${msg}</div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>Bilgisayar / Son Grup</th>
+                ${cols.map(c => `
+                  <th title="${esc((c.code ? c.code + ": " : "") + c.title + " (s." + (c.page || "-") + ")")}">
+                    <button class="link-btn" style="font-size:0.8rem;" onclick="openActivityModal('${esc(c.id)}', 'preview')">${esc(c.short)}</button>
+                    <div class="muted" style="font-size:0.7rem; font-weight:500;">s.${c.page || "-"}</div>
+                  </th>
+                `).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${data.computers.map(pc => {
+                const pcCells = data.cells[pc.pc_no] || {};
+                return `
+                  <tr>
+                    <td>
+                      <button class="link-btn" onclick="openPcHistory('${esc(pc.pc_no)}', '${esc(cls || pc.class_name)}')">${esc(pc.pc_no)}</button>
+                      <small class="muted">${esc(pc.label !== pc.pc_no ? pc.label : "")}</small>
+                      ${pc.driver_name ? `<div class="muted" style="font-size:0.75rem;">${esc(pc.driver_name)} & ${esc(pc.navigator_name)}</div>` : ""}
+                    </td>
+                    ${cols.map(c => {
+                      const cell = pcCells[c.id];
+                      if (!cell) {
+                        return `<td><span class="matrix-cell none">—</span></td>`;
+                      }
+                      const stateCls = cell.passed ? "done" : (cell.attempt_no >= cell.max_attempts ? "fail" : "retry");
+                      const label = cell.passed ? `${cell.score}` : `${cell.score} (${cell.attempt_no}/${cell.max_attempts})`;
+                      return `<td><button class="matrix-cell ${stateCls}" title="${esc(cell.driver_name + " & " + cell.navigator_name + " • " + cell.created_at)}" onclick="openSubmissionDetail('${esc(cls || cell.class_name)}', '${esc(pc.pc_no)}', '${esc(c.id)}')">${label}</button></td>`;
+                    }).join("")}
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function downloadSummaryCsv() {
+      const cls = document.getElementById("globalClassFilter").value;
+      const q = new URLSearchParams({ token });
+      if (cls) q.set("class_name", cls);
+      window.location.href = `/api/teacher/export-summary.csv?${q}`;
+    }
+
+    /* ======================== 6 TEMA & ETKİNLİK KONTROLÜ ======================== */
     async function loadTeacherCurriculum() {
       const res = await apiFetch("/api/teacher/curriculum");
       const data = await res.json();
+      curriculumCache = data.themes || [];
       const container = document.getElementById("currThemesContainer");
       container.innerHTML = data.themes.map(th => {
         const activeCount = th.activities.filter(a => a.active).length;
@@ -402,8 +712,8 @@
           <div class="card">
             <div class="flex-between" style="margin-bottom: 12px;">
               <div>
-                <h3 style="margin-bottom: 2px;">${th.id}. TEMA: ${th.title}</h3>
-                <span class="muted">Sayfa ${th.pages} • Aktif: ${activeCount} / ${th.activities.length}</span>
+                <h3 style="margin-bottom: 2px;">${th.id}. TEMA: ${esc(th.title)}</h3>
+                <span class="muted">Sayfa ${esc(th.pages)} • Aktif: ${activeCount} / ${th.activities.length}</span>
               </div>
               <div style="display:flex; gap:6px;">
                 <button class="btn btn-success btn-sm" onclick="toggleTheme(${th.id}, true)">Tümünü Aç</button>
@@ -417,6 +727,7 @@
                     <th>Sayfa</th>
                     <th>Etkinlik</th>
                     <th>Tür</th>
+                    <th>Önizle / Düzenle</th>
                     <th>Durum</th>
                   </tr>
                 </thead>
@@ -425,13 +736,19 @@
                     <tr>
                       <td>s.${a.page || "-"}</td>
                       <td>
-                        <strong>${a.code ? a.code + ": " : ""}${a.title}</strong>
+                        <strong>${esc(a.code ? a.code + ": " : "")}${esc(a.title)}</strong>
                         ${a.is_skeleton ? `<span class="badge muted" style="margin-left:6px;">İskelet</span>` : `<span class="badge success" style="margin-left:6px;">Hazır</span>`}
                       </td>
-                      <td class="muted">${a.type}</td>
+                      <td class="muted">${esc(TYPE_LABELS[a.type] || a.type)}</td>
+                      <td>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                          <button class="btn btn-secondary btn-sm" onclick="openActivityModal('${esc(a.id)}', 'preview')">👁️ Önizle / Test</button>
+                          <button class="btn btn-secondary btn-sm" onclick="openActivityModal('${esc(a.id)}', 'edit')">✏️ Düzenle</button>
+                        </div>
+                      </td>
                       <td>
                         <button class="btn btn-sm ${a.active ? "btn-success" : "btn-secondary"}"
-                          onclick="toggleActivity('${a.id}', ${!a.active})">
+                          onclick="toggleActivity('${esc(a.id)}', ${!a.active})">
                           ${a.active ? "● Aktif" : "○ Kapalı"}
                         </button>
                       </td>
@@ -463,11 +780,716 @@
       await loadTeacherCurriculum();
     }
 
+    /* ======================== ETKİNLİK ÖNİZLEME / TEST & DÜZENLE ======================== */
+    async function openActivityModal(activityId, mode = "preview") {
+      const res = await apiFetch(`/api/teacher/activity?id=${encodeURIComponent(activityId)}`);
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || "Etkinlik yüklenemedi."); return; }
+      modalTheme = data.theme;
+      modalActivity = data.activity;
+      modalMode = mode;
+      previewFeedback = null;
+      previewAnswers = {};
+      previewOrdering = (modalActivity.shuffled_steps || modalActivity.steps || []).map(s => Object.assign({}, s));
+
+      document.getElementById("actModalTitle").textContent =
+        `${modalActivity.code ? modalActivity.code + ": " : ""}${modalActivity.title}`;
+      document.getElementById("actModalSub").textContent =
+        `${modalTheme.id}. Tema: ${modalTheme.title} • Sayfa ${modalActivity.page || "-"} • ${TYPE_LABELS[modalActivity.type] || modalActivity.type}`;
+
+      openModal("actModal");
+      renderActModal();
+    }
+
+    function switchActModalMode(mode) {
+      modalMode = mode;
+      renderActModal();
+    }
+
+    function renderActModal() {
+      document.getElementById("btnModePreview").className = "btn btn-sm " + (modalMode === "preview" ? "btn-primary" : "btn-secondary");
+      document.getElementById("btnModeEdit").className = "btn btn-sm " + (modalMode === "edit" ? "btn-primary" : "btn-secondary");
+      if (modalMode === "preview") renderPreviewMode();
+      else renderEditMode();
+    }
+
+    function renderPreviewMode() {
+      const act = modalActivity;
+      const body = document.getElementById("actModalBody");
+      const footer = document.getElementById("actModalFooter");
+      const detailMap = {};
+      if (previewFeedback && previewFeedback.details) {
+        previewFeedback.details.forEach(d => { detailMap[d.id] = d; });
+      }
+
+      let html = `
+        <div class="alert info" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>🧪 <strong>Test Modu (Sandbox):</strong> Veritabanına kayıt yapılmaz, sınırsız deneyebilirsiniz.</span>
+          <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:700;">
+            <input type="checkbox" ${showAnswerKey ? "checked" : ""} onchange="showAnswerKey=this.checked; renderPreviewMode();" />
+            🔑 Cevap Anahtarı & İpuçlarını Göster
+          </label>
+        </div>
+        <p class="muted" style="margin-bottom:14px;">${esc(act.instructions || "")}</p>
+      `;
+
+      if (previewFeedback) {
+        html += `<div class="alert ${previewFeedback.passed ? "success" : "warn"}"><strong>Test Sonucu:</strong> ${esc(previewFeedback.summary)}</div>`;
+      }
+
+      if (act.type === "matching") {
+        html += (act.items || []).map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = previewAnswers[it.id] || "";
+          return `
+            <div class="question-box ${cls}">
+              <div class="flex-between">
+                <strong>${idx + 1}. ${esc(it.prompt)}</strong>
+                <select id="pv_${esc(it.id)}" style="max-width:260px;" onchange="previewAnswers['${esc(it.id)}']=this.value">
+                  <option value="">-- Seçiniz --</option>
+                  ${(act.options || []).map(o => `<option value="${esc(o)}" ${o === val ? "selected" : ""}>${esc(o)}</option>`).join("")}
+                </select>
+              </div>
+              ${renderPreviewFeedbackLine(d)}
+              ${showAnswerKey ? `<div class="answer-key-box">🔑 <strong>Doğru:</strong> ${esc(it.correct)} &nbsp;|&nbsp; 💡 <strong>İpucu:</strong> ${esc(it.hint || "-")}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "true_false") {
+        html += (act.items || []).map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = previewAnswers[it.id] || "";
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${esc(it.statement)}</strong>
+              <div class="tf-group">
+                <button type="button" class="tf-btn ${val === "D" ? "selected-d" : ""}" onclick="previewAnswers['${esc(it.id)}']='D'; renderPreviewMode()">✅ Doğru</button>
+                <button type="button" class="tf-btn ${val === "Y" ? "selected-y" : ""}" onclick="previewAnswers['${esc(it.id)}']='Y'; renderPreviewMode()">❌ Yanlış</button>
+              </div>
+              ${renderPreviewFeedbackLine(d)}
+              ${showAnswerKey ? `<div class="answer-key-box">🔑 <strong>Doğru:</strong> ${it.correct === "D" ? "Doğru (D)" : "Yanlış (Y)"} &nbsp;|&nbsp; 💡 <strong>İpucu:</strong> ${esc(it.hint || "-")}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "mcq") {
+        html += (act.items || []).map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = previewAnswers[it.id];
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${esc(it.question)}</strong>
+              <div style="margin-top:8px;">
+                ${(it.options || []).map((o, oi) => `
+                  <label style="display:block; padding:4px 0; cursor:pointer;">
+                    <input type="radio" name="pv_${esc(it.id)}" value="${oi}" ${String(val) === String(oi) ? "checked" : ""} onchange="previewAnswers['${esc(it.id)}']='${oi}'" />
+                    ${esc(o)} ${showAnswerKey && Number(it.correct) === oi ? `<span class="badge success" style="margin-left:6px;">Doğru</span>` : ""}
+                  </label>
+                `).join("")}
+              </div>
+              ${renderPreviewFeedbackLine(d)}
+              ${showAnswerKey ? `<div class="answer-key-box">💡 <strong>İpucu:</strong> ${esc(it.hint || "-")}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "ordering") {
+        html += previewOrdering.map((st, idx) => {
+          const d = detailMap[String(idx + 1)];
+          const style = d ? (d.ok ? "border-color:var(--success);background:var(--success-soft);" : "border-color:var(--danger);background:var(--danger-soft);") : "";
+          return `
+            <div class="order-row" style="${style}">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span class="order-num">${idx + 1}</span>
+                <span>${esc(st.text)}</span>
+              </div>
+              <div style="display:flex; gap:4px;">
+                <button type="button" class="btn btn-secondary btn-sm" ${idx === 0 ? "disabled" : ""} onclick="movePreviewStep(${idx}, -1)">↑</button>
+                <button type="button" class="btn btn-secondary btn-sm" ${idx === previewOrdering.length - 1 ? "disabled" : ""} onclick="movePreviewStep(${idx}, 1)">↓</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+        if (showAnswerKey) {
+          const stepMap = {};
+          (act.steps || act.shuffled_steps || []).forEach(s => { stepMap[s.id] = s.text; });
+          const orderedTxt = (act.correct_order || []).map((id, i) => `${i + 1}) ${stepMap[id] || id}`).join("<br/>");
+          html += `<div class="answer-key-box">🔑 <strong>Doğru Sıralama:</strong><br/>${orderedTxt}</div>`;
+        }
+      } else if (act.type === "keywords") {
+        html += (act.items || []).map((it, idx) => {
+          const d = detailMap[it.id];
+          const cls = d ? (d.ok ? "ok" : "err") : "";
+          const val = previewAnswers[it.id] || "";
+          const kwStr = (it.keywords || []).map(k => Array.isArray(k) ? k.join("/") : k).join(", ");
+          return `
+            <div class="question-box ${cls}">
+              <strong>${idx + 1}. ${esc(it.prompt)}</strong>
+              <div class="muted" style="margin:4px 0 8px;">En az ${it.min_words || 4} kelime yazınız.</div>
+              <textarea rows="3" oninput="previewAnswers['${esc(it.id)}']=this.value">${esc(val)}</textarea>
+              ${renderPreviewFeedbackLine(d)}
+              ${showAnswerKey ? `<div class="answer-key-box">🔑 <strong>Anahtar Kelimeler (en az ${it.min_keywords || Math.max(1, Math.floor((it.keywords || []).length / 2))}):</strong> ${esc(kwStr)}<br/>📝 <strong>Örnek Yanıt:</strong> ${esc(it.sample_answer || "-")}<br/>💡 <strong>İpucu:</strong> ${esc(it.hint || "-")}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "file_checklist") {
+        const checked = previewAnswers.checklist || [];
+        const simFile = !!previewAnswers._simFile;
+        html += `
+          <div class="question-box">
+            <strong>1. Dijital Ürün Dosyası (${act.require_file !== false ? "Zorunlu" : "İsteğe Bağlı"})</strong>
+            <div style="margin-top:8px;">
+              <label style="cursor:pointer;">
+                <input type="checkbox" ${simFile ? "checked" : ""} onchange="previewAnswers._simFile=this.checked" />
+                Test için dosya yüklenmiş gibi simüle et
+              </label>
+            </div>
+          </div>
+          <div class="question-box">
+            <strong>2. Öz-Değerlendirme Kontrol Listesi</strong>
+            <div style="margin-top:8px;">
+              ${(act.checklist || []).map(c => `
+                <label style="display:block; padding:4px 0; cursor:pointer;">
+                  <input type="checkbox" ${checked.includes(c.id) ? "checked" : ""} onchange="togglePreviewChecklist('${esc(c.id)}', this.checked)" />
+                  ${esc(c.text)}
+                </label>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      } else {
+        html += `
+          <div class="question-box">
+            <strong>Ortak Yanıt</strong>
+            <textarea rows="4" oninput="previewAnswers.response=this.value">${esc(previewAnswers.response || "")}</textarea>
+          </div>
+        `;
+      }
+
+      body.innerHTML = html;
+      footer.innerHTML = `
+        <button class="btn btn-secondary btn-sm" onclick="resetPreview()">🔄 Sıfırla</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="runPreviewGrade()">✅ Test Et (Puanla)</button>
+          <button class="btn btn-secondary btn-sm" onclick="closeModal('actModal')">Kapat</button>
+        </div>
+      `;
+    }
+
+    function renderPreviewFeedbackLine(d) {
+      if (!d) return "";
+      if (d.ok) return `<div style="margin-top:6px; color:var(--success); font-weight:600; font-size:0.86rem;">✅ Doğru!</div>`;
+      return `<div style="margin-top:6px; color:var(--danger); font-weight:600; font-size:0.86rem;">❌ Hatalı – ${esc(d.hint)}</div>`;
+    }
+
+    function movePreviewStep(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= previewOrdering.length) return;
+      const tmp = previewOrdering[idx];
+      previewOrdering[idx] = previewOrdering[target];
+      previewOrdering[target] = tmp;
+      renderPreviewMode();
+    }
+
+    function togglePreviewChecklist(cid, isChecked) {
+      const arr = previewAnswers.checklist || [];
+      if (isChecked && !arr.includes(cid)) arr.push(cid);
+      else if (!isChecked) {
+        const i = arr.indexOf(cid);
+        if (i >= 0) arr.splice(i, 1);
+      }
+      previewAnswers.checklist = arr;
+    }
+
+    function resetPreview() {
+      previewFeedback = null;
+      previewAnswers = {};
+      previewOrdering = (modalActivity.shuffled_steps || modalActivity.steps || []).map(s => Object.assign({}, s));
+      renderPreviewMode();
+    }
+
+    async function runPreviewGrade() {
+      const act = modalActivity;
+      const ans = Object.assign({}, previewAnswers);
+      if (act.type === "ordering") {
+        ans.order = previewOrdering.map(s => s.id);
+      }
+      const res = await apiFetch("/api/teacher/preview-grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activity_id: act.id,
+          answers: ans,
+          file_name: previewAnswers._simFile ? "test_dosya.pdf" : null,
+          reveal_answers: showAnswerKey
+        })
+      });
+      previewFeedback = await res.json();
+      renderPreviewMode();
+    }
+
+    /* ---------- PANEL DÜZENLEME MODU ---------- */
+    function renderEditMode() {
+      const act = modalActivity;
+      const body = document.getElementById("actModalBody");
+      const footer = document.getElementById("actModalFooter");
+
+      let html = `
+        <div class="alert warn" style="font-size:0.86rem;">
+          ✏️ Yaptığınız değişiklikler <code>curriculum.json</code> dosyasına kaydedilir (öncesinde <code>backups/</code> klasörüne otomatik yedek alınır).
+        </div>
+        <div class="edit-item-card">
+          <div class="edit-row">
+            <label class="field">Etkinlik Kodu <input type="text" id="edCode" value="${esc(act.code || "")}" /></label>
+            <label class="field">Sayfa No <input type="text" id="edPage" value="${esc(act.page || "")}" /></label>
+          </div>
+          <label class="field" style="margin-top:8px;">Başlık <input type="text" id="edTitle" value="${esc(act.title || "")}" /></label>
+          <label class="field" style="margin-top:8px;">Yönerge <textarea id="edInstructions" rows="2">${esc(act.instructions || "")}</textarea></label>
+        </div>
+      `;
+
+      if (act.type === "matching") {
+        html += `
+          <div class="edit-item-card">
+            <label class="field">Seçenekler (Her satıra bir seçenek yazınız)
+              <textarea id="edMatchOptions" rows="4">${esc((act.options || []).join("\n"))}</textarea>
+            </label>
+          </div>
+        `;
+        html += (act.items || []).map((it, i) => `
+          <div class="edit-item-card" data-ed-item="${i}">
+            <strong>Madde ${i + 1} (${esc(it.id)})</strong>
+            <label class="field" style="margin-top:6px;">Soru / Tanım <textarea class="ed-prompt" rows="2">${esc(it.prompt || "")}</textarea></label>
+            <div class="edit-row">
+              <label class="field">Doğru Cevap (Seçeneklerle birebir aynı) <input type="text" class="ed-correct" value="${esc(it.correct || "")}" /></label>
+              <label class="field">İpucu <input type="text" class="ed-hint" value="${esc(it.hint || "")}" /></label>
+            </div>
+          </div>
+        `).join("");
+      } else if (act.type === "true_false") {
+        html += (act.items || []).map((it, i) => `
+          <div class="edit-item-card" data-ed-item="${i}">
+            <strong>Madde ${i + 1} (${esc(it.id)})</strong>
+            <label class="field" style="margin-top:6px;">İfade <textarea class="ed-statement" rows="2">${esc(it.statement || "")}</textarea></label>
+            <div class="edit-row">
+              <label class="field">Doğru Cevap
+                <select class="ed-correct">
+                  <option value="D" ${it.correct === "D" ? "selected" : ""}>Doğru (D)</option>
+                  <option value="Y" ${it.correct === "Y" ? "selected" : ""}>Yanlış (Y)</option>
+                </select>
+              </label>
+              <label class="field">İpucu <input type="text" class="ed-hint" value="${esc(it.hint || "")}" /></label>
+            </div>
+          </div>
+        `).join("");
+      } else if (act.type === "mcq") {
+        html += (act.items || []).map((it, i) => `
+          <div class="edit-item-card" data-ed-item="${i}">
+            <strong>Soru ${i + 1} (${esc(it.id)})</strong>
+            <label class="field" style="margin-top:6px;">Soru Metni <textarea class="ed-question" rows="2">${esc(it.question || "")}</textarea></label>
+            <div class="edit-row">
+              ${(it.options || []).map((o, oi) => `
+                <label class="field">Seçenek ${oi + 1} <input type="text" class="ed-opt" value="${esc(o)}" /></label>
+              `).join("")}
+            </div>
+            <div class="edit-row">
+              <label class="field">Doğru Seçenek
+                <select class="ed-correct">
+                  ${(it.options || []).map((o, oi) => `<option value="${oi}" ${Number(it.correct) === oi ? "selected" : ""}>Seçenek ${oi + 1}</option>`).join("")}
+                </select>
+              </label>
+              <label class="field">İpucu <input type="text" class="ed-hint" value="${esc(it.hint || "")}" /></label>
+            </div>
+          </div>
+        `).join("");
+      } else if (act.type === "keywords") {
+        html += (act.items || []).map((it, i) => {
+          const kwText = (it.keywords || []).map(k => Array.isArray(k) ? k.join(" | ") : k).join(", ");
+          return `
+            <div class="edit-item-card" data-ed-item="${i}">
+              <strong>Soru ${i + 1} (${esc(it.id)})</strong>
+              <label class="field" style="margin-top:6px;">Soru <textarea class="ed-prompt" rows="2">${esc(it.prompt || "")}</textarea></label>
+              <div class="edit-row">
+                <label class="field">Min. Kelime <input type="text" class="ed-minwords" value="${esc(it.min_words || 4)}" /></label>
+                <label class="field">Min. Anahtar Kelime <input type="text" class="ed-minkw" value="${esc(it.min_keywords || 1)}" /></label>
+              </div>
+              <label class="field" style="margin-top:6px;">Anahtar Kelimeler (virgülle ayırın; eş anlamlılar için <code>|</code> kullanın)
+                <input type="text" class="ed-keywords" value="${esc(kwText)}" />
+              </label>
+              <label class="field" style="margin-top:6px;">Örnek Yanıt <input type="text" class="ed-sample" value="${esc(it.sample_answer || "")}" /></label>
+              <label class="field" style="margin-top:6px;">İpucu <input type="text" class="ed-hint" value="${esc(it.hint || "")}" /></label>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "ordering") {
+        const stepMap = {};
+        (act.steps || act.shuffled_steps || []).forEach(s => { stepMap[s.id] = s.text; });
+        const ordered = (act.correct_order || []).map(id => ({ id, text: stepMap[id] || "" }));
+        html += `<div class="muted" style="margin-bottom:8px;">Adımlar <strong>doğru sıraya göre</strong> listelenmiştir. Metinleri düzenleyebilirsiniz:</div>`;
+        html += ordered.map((st, i) => `
+          <div class="edit-item-card" data-ed-step="${esc(st.id)}">
+            <label class="field">${i + 1}. Adım (${esc(st.id)}) <input type="text" class="ed-steptext" value="${esc(st.text)}" /></label>
+          </div>
+        `).join("");
+      } else if (act.type === "file_checklist") {
+        html += `
+          <div class="edit-item-card">
+            <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer;">
+              <input type="checkbox" id="edRequireFile" ${act.require_file !== false ? "checked" : ""} />
+              Dosya yükleme zorunlu olsun
+            </label>
+          </div>
+        `;
+        html += (act.checklist || []).map((c, i) => `
+          <div class="edit-item-card" data-ed-cl="${esc(c.id)}">
+            <label class="field">Kontrol Maddesi ${i + 1} <input type="text" class="ed-cltext" value="${esc(c.text)}" /></label>
+          </div>
+        `).join("");
+      }
+
+      body.innerHTML = html;
+      footer.innerHTML = `
+        <span id="edSaveStatus" class="muted"></span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-success btn-sm" onclick="saveActivityEdits()">💾 Değişiklikleri Kaydet</button>
+          <button class="btn btn-secondary btn-sm" onclick="closeModal('actModal')">Kapat</button>
+        </div>
+      `;
+    }
+
+    async function saveActivityEdits() {
+      const act = JSON.parse(JSON.stringify(modalActivity));
+      act.code = document.getElementById("edCode").value.trim();
+      const pageRaw = document.getElementById("edPage").value.trim();
+      act.page = /^\d+$/.test(pageRaw) ? Number(pageRaw) : pageRaw;
+      act.title = document.getElementById("edTitle").value.trim();
+      act.instructions = document.getElementById("edInstructions").value.trim();
+
+      const body = document.getElementById("actModalBody");
+      if (act.type === "matching") {
+        act.options = document.getElementById("edMatchOptions").value.split("\n").map(s => s.trim()).filter(Boolean);
+        body.querySelectorAll("[data-ed-item]").forEach(el => {
+          const i = Number(el.dataset.edItem);
+          act.items[i].prompt = el.querySelector(".ed-prompt").value.trim();
+          act.items[i].correct = el.querySelector(".ed-correct").value.trim();
+          act.items[i].hint = el.querySelector(".ed-hint").value.trim();
+        });
+      } else if (act.type === "true_false") {
+        body.querySelectorAll("[data-ed-item]").forEach(el => {
+          const i = Number(el.dataset.edItem);
+          act.items[i].statement = el.querySelector(".ed-statement").value.trim();
+          act.items[i].correct = el.querySelector(".ed-correct").value;
+          act.items[i].hint = el.querySelector(".ed-hint").value.trim();
+        });
+      } else if (act.type === "mcq") {
+        body.querySelectorAll("[data-ed-item]").forEach(el => {
+          const i = Number(el.dataset.edItem);
+          act.items[i].question = el.querySelector(".ed-question").value.trim();
+          act.items[i].options = Array.from(el.querySelectorAll(".ed-opt")).map(x => x.value.trim());
+          act.items[i].correct = Number(el.querySelector(".ed-correct").value);
+          act.items[i].hint = el.querySelector(".ed-hint").value.trim();
+        });
+      } else if (act.type === "keywords") {
+        body.querySelectorAll("[data-ed-item]").forEach(el => {
+          const i = Number(el.dataset.edItem);
+          act.items[i].prompt = el.querySelector(".ed-prompt").value.trim();
+          act.items[i].min_words = Number(el.querySelector(".ed-minwords").value) || 4;
+          act.items[i].min_keywords = Number(el.querySelector(".ed-minkw").value) || 1;
+          act.items[i].keywords = el.querySelector(".ed-keywords").value.split(",").map(grp => {
+            const parts = grp.split("|").map(s => s.trim()).filter(Boolean);
+            return parts.length > 1 ? parts : (parts[0] || "");
+          }).filter(x => (Array.isArray(x) ? x.length : x));
+          act.items[i].sample_answer = el.querySelector(".ed-sample").value.trim();
+          act.items[i].hint = el.querySelector(".ed-hint").value.trim();
+        });
+      } else if (act.type === "ordering") {
+        const textMap = {};
+        body.querySelectorAll("[data-ed-step]").forEach(el => {
+          textMap[el.dataset.edStep] = el.querySelector(".ed-steptext").value.trim();
+        });
+        if (act.steps) act.steps.forEach(s => { if (textMap[s.id] !== undefined) s.text = textMap[s.id]; });
+        if (act.shuffled_steps) act.shuffled_steps.forEach(s => { if (textMap[s.id] !== undefined) s.text = textMap[s.id]; });
+      } else if (act.type === "file_checklist") {
+        act.require_file = document.getElementById("edRequireFile").checked;
+        const clMap = {};
+        body.querySelectorAll("[data-ed-cl]").forEach(el => {
+          clMap[el.dataset.edCl] = el.querySelector(".ed-cltext").value.trim();
+        });
+        (act.checklist || []).forEach(c => { if (clMap[c.id] !== undefined) c.text = clMap[c.id]; });
+      }
+
+      const statusEl = document.getElementById("edSaveStatus");
+      statusEl.textContent = "Kaydediliyor...";
+      const res = await apiFetch("/api/teacher/activity/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activity_id: act.id, activity: act })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = "❌ " + (data.error || "Hata oluştu");
+        return;
+      }
+      modalActivity = data.activity;
+      previewOrdering = (modalActivity.shuffled_steps || modalActivity.steps || []).map(s => Object.assign({}, s));
+      statusEl.innerHTML = `<span style="color:var(--success); font-weight:700;">✅ Kaydedildi ve yedek alındı!</span>`;
+      if (activeTab === "curr") loadTeacherCurriculum();
+      loadCurriculumFilterOptions();
+    }
+
+    /* ======================== DETAYLI CEVAP İNCELEME ======================== */
+    async function openSubmissionDetail(className, pcNo, activityId) {
+      const q = new URLSearchParams({ pc_no: pcNo, activity_id: activityId });
+      if (className) q.set("class_name", className);
+      const res = await apiFetch("/api/teacher/submission-detail?" + q.toString());
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || "Detay yüklenemedi."); return; }
+      detailContext = { className, pcNo, activityId, data, selectedIdx: Math.max(0, (data.attempts || []).length - 1) };
+      openModal("detailModal");
+      renderSubmissionDetail();
+    }
+
+    function renderSubmissionDetail() {
+      const { className, pcNo, activityId, data, selectedIdx } = detailContext;
+      const act = data.activity;
+      const attempts = data.attempts || [];
+      document.getElementById("detailModalTitle").textContent =
+        `${pcNo} — ${act.code ? act.code + ": " : ""}${act.title}`;
+      document.getElementById("detailModalSub").textContent =
+        `${className || (attempts[0] ? attempts[0].class_name : "")} • ${TYPE_LABELS[act.type] || act.type}`;
+
+      const body = document.getElementById("detailModalBody");
+      const footer = document.getElementById("detailModalFooter");
+
+      if (!attempts.length) {
+        body.innerHTML = `<div class="alert info">Bu etkinlik için henüz gönderim bulunmuyor.</div>`;
+        footer.innerHTML = `<span></span><button class="btn btn-secondary btn-sm" onclick="closeModal('detailModal')">Kapat</button>`;
+        return;
+      }
+
+      const att = attempts[selectedIdx] || attempts[attempts.length - 1];
+      const detailMap = {};
+      ((att.feedback && att.feedback.details) || []).forEach(d => { detailMap[d.id] = d; });
+      const answers = att.answers || {};
+
+      let html = `
+        <div class="tabs" style="margin-bottom:12px;">
+          ${attempts.map((a, i) => `
+            <button class="tab-btn ${i === selectedIdx ? "active" : ""}" onclick="detailContext.selectedIdx=${i}; renderSubmissionDetail()">
+              ${a.attempt_no}. Deneme (${a.score}/100)
+            </button>
+          `).join("")}
+        </div>
+        <div class="alert ${att.passed ? "success" : "warn"}" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <span>⌨️ <strong>${esc(att.driver_name)}</strong> &nbsp;|&nbsp; 📖 <strong>${esc(att.navigator_name)}</strong></span>
+          <span>🕒 ${esc(att.created_at)} &nbsp;|&nbsp; Puan: <strong>${att.score}/100</strong></span>
+        </div>
+      `;
+
+      if (att.file_name) {
+        html += `<div style="margin-bottom:12px;">📎 Yüklenen Dosya: <a class="btn btn-secondary btn-sm" href="/api/teacher/file/${encodeURIComponent(att.file_name)}?token=${encodeURIComponent(token)}">⬇️ ${esc(att.file_name)}</a></div>`;
+      }
+
+      if (act.type === "matching") {
+        html += (act.items || []).map((it, i) => {
+          const d = detailMap[it.id];
+          return `
+            <div class="question-box ${d ? (d.ok ? "ok" : "err") : ""}">
+              <strong>${i + 1}. ${esc(it.prompt)}</strong>
+              <div style="margin-top:6px; font-size:0.88rem;">
+                Öğrenci Yanıtı: <strong>${esc(answers[it.id] || "(Boş)")}</strong> ${d ? (d.ok ? "✅" : "❌") : ""}<br/>
+                Doğru Cevap: <strong>${esc(it.correct)}</strong>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "true_false") {
+        html += (act.items || []).map((it, i) => {
+          const d = detailMap[it.id];
+          const given = answers[it.id] === "D" ? "Doğru" : (answers[it.id] === "Y" ? "Yanlış" : "(Boş)");
+          const corr = it.correct === "D" ? "Doğru" : "Yanlış";
+          return `
+            <div class="question-box ${d ? (d.ok ? "ok" : "err") : ""}">
+              <strong>${i + 1}. ${esc(it.statement)}</strong>
+              <div style="margin-top:6px; font-size:0.88rem;">
+                Öğrenci Yanıtı: <strong>${given}</strong> ${d ? (d.ok ? "✅" : "❌") : ""} &nbsp;|&nbsp; Doğru: <strong>${corr}</strong>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "mcq") {
+        html += (act.items || []).map((it, i) => {
+          const d = detailMap[it.id];
+          const gi = Number(answers[it.id]);
+          const givenTxt = !isNaN(gi) && it.options[gi] ? it.options[gi] : "(Boş)";
+          const corrTxt = it.options[Number(it.correct)] || "";
+          return `
+            <div class="question-box ${d ? (d.ok ? "ok" : "err") : ""}">
+              <strong>${i + 1}. ${esc(it.question)}</strong>
+              <div style="margin-top:6px; font-size:0.88rem;">
+                Öğrenci Yanıtı: <strong>${esc(givenTxt)}</strong> ${d ? (d.ok ? "✅" : "❌") : ""}<br/>
+                Doğru Cevap: <strong>${esc(corrTxt)}</strong>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "keywords") {
+        html += (act.items || []).map((it, i) => {
+          const d = detailMap[it.id];
+          return `
+            <div class="question-box ${d ? (d.ok ? "ok" : "err") : ""}">
+              <strong>${i + 1}. ${esc(it.prompt)}</strong>
+              <div style="margin-top:6px; padding:8px; background:#fff; border-radius:8px; border:1px solid var(--border); font-size:0.9rem;">
+                ${esc(answers[it.id] || "(Boş)")}
+              </div>
+              <div class="muted" style="margin-top:4px;">${d ? (d.ok ? "✅ Kriterleri karşıladı" : "❌ " + esc(d.hint)) : ""}</div>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "ordering") {
+        const stepMap = {};
+        (act.steps || act.shuffled_steps || []).forEach(s => { stepMap[s.id] = s.text; });
+        const given = answers.order || [];
+        html += given.map((sid, i) => {
+          const d = detailMap[String(i + 1)];
+          return `
+            <div class="order-row" style="${d ? (d.ok ? "border-color:var(--success);background:var(--success-soft);" : "border-color:var(--danger);background:var(--danger-soft);") : ""}">
+              <span><strong>${i + 1}.</strong> ${esc(stepMap[sid] || sid)}</span>
+              <span>${d ? (d.ok ? "✅" : "❌") : ""}</span>
+            </div>
+          `;
+        }).join("");
+      } else if (act.type === "file_checklist") {
+        const checked = answers.checklist || [];
+        html += (act.checklist || []).map(c => `
+          <div class="order-row">
+            <span>${checked.includes(c.id) ? "✅" : "⬜"} ${esc(c.text)}</span>
+          </div>
+        `).join("");
+      } else {
+        html += `<div class="question-box"><strong>Yanıt:</strong><p>${esc(answers.response || "(Boş)")}</p></div>`;
+      }
+
+      body.innerHTML = html;
+      footer.innerHTML = `
+        <button class="btn btn-danger btn-sm" onclick="resetAttempts('${esc(att.class_name)}', '${esc(pcNo)}', '${esc(activityId)}')">🔄 Deneme Hakkını Sıfırla</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('detailModal')">Kapat</button>
+      `;
+    }
+
+    async function resetAttempts(className, pcNo, activityId) {
+      if (!confirm(`${className} - ${pcNo} için bu etkinlikteki tüm denemeleri sıfırlamak istiyor musunuz? Öğrenci etkinliği baştan çözebilecek.`)) return;
+      await apiFetch("/api/teacher/reset-attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: className, pc_no: pcNo, activity_id: activityId })
+      });
+      closeModal("detailModal");
+      await refreshActiveTab();
+    }
+
+    /* ======================== PC İLERLEME KARNESİ ======================== */
+    async function openPcHistory(pcNo, className) {
+      const q = new URLSearchParams({ pc_no: pcNo });
+      if (className) q.set("class_name", className);
+      const res = await apiFetch("/api/teacher/pc-history?" + q.toString());
+      const data = await res.json();
+      if (!res.ok) return;
+
+      document.getElementById("pcModalTitle").textContent = `💻 ${pcNo} İlerleme Karnesi`;
+      document.getElementById("pcModalSub").textContent = className ? `Sınıf: ${className}` : "Tüm Sınıflar";
+
+      const body = document.getElementById("pcModalBody");
+      let html = `
+        <div class="stats-row">
+          <div class="stat-card"><div class="muted">Tamamlanan</div><div class="stat-num" style="color:var(--success);">${data.total_done}</div></div>
+          <div class="stat-card"><div class="muted">Denenen Etkinlik</div><div class="stat-num">${data.total_attempted}</div></div>
+          <div class="stat-card"><div class="muted">Ortalama Puan</div><div class="stat-num">${data.avg_score}</div></div>
+        </div>
+      `;
+
+      if (data.missing && data.missing.length) {
+        html += `
+          <div class="alert warn">
+            <strong>⚠️ Eksik / Henüz Yapılmayan Etkinlikler (${data.missing.length}):</strong>
+            <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px;">
+              ${data.missing.map(m => `<span class="badge warn">${m.theme_id}.T • ${esc(m.title)} (s.${m.page || "-"})</span>`).join("")}
+            </div>
+          </div>
+        `;
+      }
+
+      if (!data.history.length) {
+        html += `<div class="alert info">Bu bilgisayar için henüz gönderilmiş etkinlik bulunmuyor.</div>`;
+      } else {
+        html += `
+          <h3 style="margin-bottom:8px;">Geçmiş Haftalar Çalışma Dökümü</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hafta / Tarih</th>
+                  <th>Etkinlik</th>
+                  <th>Sürücü & Kılavuz</th>
+                  <th>Deneme</th>
+                  <th>Puan</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${data.history.map(h => `
+                  <tr>
+                    <td>
+                      <div style="font-weight:700; font-size:0.8rem;">${esc(h.week_label)}</div>
+                      <div class="muted" style="font-size:0.76rem;">${esc(h.created_at)}</div>
+                    </td>
+                    <td><strong>${h.theme_id}.T</strong> • ${esc(h.title)}</td>
+                    <td style="font-size:0.82rem;">⌨️ ${esc(h.driver_name)}<br/>📖 ${esc(h.navigator_name)}</td>
+                    <td>${h.attempt_no}/${h.max_attempts}</td>
+                    <td><span class="badge ${h.passed ? "success" : "warn"}">${h.score}/100</span></td>
+                    <td><button class="btn btn-secondary btn-sm" onclick="closeModal('pcModal'); openSubmissionDetail('${esc(h.class_name)}', '${esc(pcNo)}', '${esc(h.activity_id)}')">🔍 İncele</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      body.innerHTML = html;
+      openModal("pcModal");
+    }
+
+    /* ======================== SONUÇLAR & FİLTRELER ======================== */
+    function debouncedLoadSubs() {
+      if (subsDebounce) clearTimeout(subsDebounce);
+      subsDebounce = setTimeout(loadSubmissions, 250);
+    }
+
     async function loadSubmissions() {
       const cls = document.getElementById("globalClassFilter").value;
-      const q = cls ? `?class_name=${encodeURIComponent(cls)}` : "";
-      const res = await apiFetch("/api/teacher/submissions" + q);
+      const actId = document.getElementById("subsActivityFilter").value;
+      const search = document.getElementById("subsSearchInput").value.trim();
+      const latestOnly = document.getElementById("subsLatestOnly").checked;
+
+      const q = new URLSearchParams();
+      if (cls) q.set("class_name", cls);
+      if (actId) q.set("activity_id", actId);
+      if (search) q.set("search", search);
+      if (latestOnly) q.set("latest_only", "1");
+
+      const res = await apiFetch("/api/teacher/submissions?" + q.toString());
       const data = await res.json();
+
+      const missBox = document.getElementById("subsMissingBox");
+      if (actId && data.missing_pcs && data.missing_pcs.length) {
+        missBox.innerHTML = `<strong>⚠️ Bu etkinliği henüz yapmayan bilgisayarlar (${data.missing_pcs.length}):</strong> ` +
+          data.missing_pcs.map(p => `<span class="badge muted" style="margin:2px;">${esc(p.pc_no)}</span>`).join(" ");
+        missBox.classList.remove("hidden");
+      } else {
+        missBox.classList.add("hidden");
+      }
+
       const tbody = document.getElementById("subsBody");
       if (!data.submissions.length) {
         tbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">Gönderim bulunamadı.</td></tr>`;
@@ -475,13 +1497,16 @@
       }
       tbody.innerHTML = data.submissions.map(s => `
         <tr>
-          <td class="muted">${s.created_at}</td>
-          <td><strong>${s.class_name}</strong> • ${s.pc_no}</td>
-          <td>⌨️ ${s.driver_name}<br/>📖 ${s.navigator_name}</td>
-          <td>${s.activity_title}</td>
+          <td class="muted">${esc(s.created_at)}</td>
+          <td><strong>${esc(s.class_name)}</strong> • <button class="link-btn" onclick="openPcHistory('${esc(s.pc_no)}', '${esc(s.class_name)}')">${esc(s.pc_no)}</button></td>
+          <td>⌨️ ${esc(s.driver_name)}<br/>📖 ${esc(s.navigator_name)}</td>
+          <td>${esc(s.activity_title)}</td>
           <td>${s.attempt_no}/${s.max_attempts}</td>
           <td><span class="badge ${s.passed ? "success" : "warn"}">${s.score}/100</span></td>
-          <td>${s.file_name ? `<a class="btn btn-secondary btn-sm" href="/api/teacher/file/${encodeURIComponent(s.file_name)}?token=${encodeURIComponent(token)}">İndir</a>` : "-"}</td>
+          <td style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openSubmissionDetail('${esc(s.class_name)}', '${esc(s.pc_no)}', '${esc(s.activity_id)}')">🔍 İncele</button>
+            ${s.file_name ? `<a class="btn btn-secondary btn-sm" href="/api/teacher/file/${encodeURIComponent(s.file_name)}?token=${encodeURIComponent(token)}">⬇️ Dosya</a>` : ""}
+          </td>
         </tr>
       `).join("");
     }

@@ -1,7 +1,8 @@
-# Öğrenci verileri ve yüklenen dosyalar (KVKK / gizlilik nedeniyle GitHub'a gönderilmez)
+# Öğrenci verileri, yedekler ve yüklenen dosyalar (KVKK / gizlilik nedeniyle GitHub'a gönderilmez)
 portal.db
 *.db
 uploads/
+backups/
 
 # Python önbellek dosyaları
 __pycache__/

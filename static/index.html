@@ -32,6 +32,13 @@
         ⌨️ <strong>Sürücü:</strong> Klavye ve fareyi kullanır, yanıtları girer.<br/>
         📖 <strong>Kılavuz:</strong> PDF kitaptan yönergeyi okur, kontrol eder ve fikir üretir.
       </div>
+      <div id="resumeSessionBanner" class="alert success hidden" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+        <div>
+          <strong>👋 Önceki Oturum Bulundu!</strong>
+          <div id="resumeSessionText" style="font-size:0.9rem; margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-success btn-sm" onclick="resumePreviousSession()">▶️ Tek Tıkla Devam Et</button>
+      </div>
       <form id="loginForm" class="form-grid" onsubmit="handleLogin(event)">
         <label class="field">
           Sınıfınız
@@ -164,6 +171,20 @@
         pcHint.classList.add("hidden");
       }
 
+      const resumeBanner = document.getElementById("resumeSessionBanner");
+      if (config.active_session && resumeBanner) {
+        const as = config.active_session;
+        document.getElementById("resumeSessionText").textContent =
+          `${as.class_name} • ${as.pc_no} — ⌨️ ${as.driver_name} & 📖 ${as.navigator_name}`;
+        resumeBanner.classList.remove("hidden");
+        if (!document.getElementById("inDriver").value) {
+          document.getElementById("inDriver").value = as.driver_name;
+          document.getElementById("inNavigator").value = as.navigator_name;
+        }
+      } else if (resumeBanner) {
+        resumeBanner.classList.add("hidden");
+      }
+
       localStorage.removeItem("bty_session");
       const saved = sessionStorage.getItem("bty_session");
       if (saved) {
@@ -173,6 +194,27 @@
         } catch (e) {
           sessionStorage.removeItem("bty_session");
         }
+      }
+    }
+
+    async function resumePreviousSession() {
+      if (!config.active_session) return;
+      const as = config.active_session;
+      const res = await fetch("/api/student/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_name: as.class_name,
+          pc_no: as.pc_no,
+          driver_name: as.driver_name,
+          navigator_name: as.navigator_name
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        session = data.session;
+        sessionStorage.setItem("bty_session", JSON.stringify(session));
+        await enterDashboard();
       }
     }
 

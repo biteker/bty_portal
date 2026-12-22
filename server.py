@@ -19,7 +19,7 @@ import sqlite3
 import sys
 import threading
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -70,6 +70,46 @@ def tr_lower(text: str) -> str:
 def load_curriculum() -> dict:
     with open(CURRICULUM_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def save_curriculum(curriculum: dict):
+    backups_dir = BASE_DIR / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = backups_dir / f"curriculum_{ts}.json"
+    if CURRICULUM_PATH.exists():
+        backup_path.write_bytes(CURRICULUM_PATH.read_bytes())
+    tmp_path = BASE_DIR / "curriculum.json.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(curriculum, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, CURRICULUM_PATH)
+
+
+def week_info_from_ts(ts: str):
+    """'YYYY-MM-DD HH:MM:SS' -> (monday_iso, 'DD.MM - DD.MM.YYYY')"""
+    if not ts:
+        return "", ""
+    try:
+        dt = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")
+        monday = dt - timedelta(days=dt.weekday())
+        sunday = monday + timedelta(days=6)
+        key = monday.strftime("%Y-%m-%d")
+        label = f"{monday.strftime('%d.%m')} – {sunday.strftime('%d.%m.%Y')}"
+        return key, label
+    except ValueError:
+        return "", ""
+
+
+def short_act_label(act: dict) -> str:
+    code = (act.get("code") or "").strip()
+    m = re.search(r"(\d+)", code)
+    if m:
+        return f"E{m.group(1)}"
+    if "tema" in tr_lower(code) or "değerlendirme" in tr_lower(act.get("title", "")):
+        return "TSD"
+    if "performans" in tr_lower(code) or "performans" in tr_lower(act.get("title", "")):
+        return "PG"
+    return act["id"].upper()
 
 
 def get_activity_by_id(curriculum: dict, activity_id: str):
@@ -588,6 +628,29 @@ class PortalHandler(BaseHTTPRequestHandler):
                 conn.close()
             detected_pc = next((c for c in computers if c["ip_address"] and c["ip_address"].strip() == client_ip), None)
             locked_class = row_cls["value"] if row_cls else ""
+            active_session = None
+            if detected_pc:
+                with DB_LOCK:
+                    conn = get_db()
+                    if locked_class:
+                        srow = conn.execute(
+                            "SELECT * FROM sessions WHERE pc_no = ? AND class_name = ? ORDER BY updated_at DESC LIMIT 1",
+                            (detected_pc["pc_no"], locked_class),
+                        ).fetchone()
+                    else:
+                        srow = conn.execute(
+                            "SELECT * FROM sessions WHERE pc_no = ? ORDER BY updated_at DESC LIMIT 1",
+                            (detected_pc["pc_no"],),
+                        ).fetchone()
+                    conn.close()
+                if srow and is_session_fresh(srow["updated_at"]):
+                    active_session = {
+                        "class_name": srow["class_name"],
+                        "pc_no": srow["pc_no"],
+                        "driver_name": srow["driver_name"],
+                        "navigator_name": srow["navigator_name"],
+                        "updated_at": srow["updated_at"],
+                    }
             return self.send_json(
                 {
                     "classes": classes,
@@ -597,6 +660,7 @@ class PortalHandler(BaseHTTPRequestHandler):
                     "client_ip": client_ip,
                     "detected_pc": detected_pc,
                     "locked_class": locked_class,
+                    "active_session": active_session,
                 }
             )
 
@@ -624,8 +688,6 @@ class PortalHandler(BaseHTTPRequestHandler):
                     ).fetchall()
                     conn.close()
                 for r in rows:
-                    if target_pair and make_pair_key(r["driver_name"], r["navigator_name"]) != target_pair:
-                        continue
                     latest_by_act[r["activity_id"]] = {
                         "attempt_no": r["attempt_no"],
                         "max_attempts": r["max_attempts"],
@@ -735,6 +797,18 @@ class PortalHandler(BaseHTTPRequestHandler):
 
             computers = get_computers_list()
             locked_class = get_setting("active_class", "")
+            active_acts = [
+                {
+                    "id": act["id"],
+                    "code": act.get("code", ""),
+                    "title": act["title"],
+                    "short": short_act_label(act),
+                    "page": act.get("page"),
+                }
+                for th in curriculum.get("themes", [])
+                for act in th.get("activities", [])
+                if is_activity_active(act, state_map)
+            ]
             pc_grid = []
             for comp in computers:
                 pc_id = comp["pc_no"]
@@ -743,6 +817,29 @@ class PortalHandler(BaseHTTPRequestHandler):
                     v for (c, p, a), v in latest_subs.items()
                     if p == pc_id and (not class_name or c == class_name)
                 ]
+                sub_by_act = {v["activity_id"]: v for v in pc_subs}
+                active_statuses = []
+                for aa in active_acts:
+                    v = sub_by_act.get(aa["id"])
+                    if not v:
+                        st_code = "none"
+                    elif v["passed"]:
+                        st_code = "passed"
+                    elif v["attempt_no"] >= v["max_attempts"]:
+                        st_code = "failed"
+                    else:
+                        st_code = "retry"
+                    active_statuses.append(
+                        {
+                            "id": aa["id"],
+                            "short": aa["short"],
+                            "title": f"{aa['code']} {aa['title']}".strip(),
+                            "status": st_code,
+                            "score": v["score"] if v else None,
+                            "attempt_no": v["attempt_no"] if v else 0,
+                            "max_attempts": v["max_attempts"] if v else MAX_ATTEMPTS,
+                        }
+                    )
                 completed = sum(1 for v in pc_subs if v["passed"])
                 attempted = len(pc_subs)
                 avg_score = round(sum(v["score"] for v in pc_subs) / attempted) if attempted else 0
@@ -759,6 +856,7 @@ class PortalHandler(BaseHTTPRequestHandler):
                         "completed": completed,
                         "attempted": attempted,
                         "avg_score": avg_score,
+                        "active_statuses": active_statuses,
                     }
                 )
 
@@ -793,6 +891,7 @@ class PortalHandler(BaseHTTPRequestHandler):
             return self.send_json(
                 {
                     "active_activity_count": len(active_act_ids),
+                    "active_activities": active_acts,
                     "online_pcs": sum(1 for x in pc_grid if x["online"]),
                     "pc_total": len(pc_grid),
                     "locked_class": locked_class,
@@ -802,11 +901,416 @@ class PortalHandler(BaseHTTPRequestHandler):
                 }
             )
 
+        if path == "/api/teacher/activity":
+            if not self.is_teacher_authorized(qs):
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            act_id = (qs.get("id") or [""])[0].strip()
+            curriculum = load_curriculum()
+            theme, act = get_activity_by_id(curriculum, act_id)
+            if not act:
+                return self.send_json({"error": "Etkinlik bulunamadı"}, HTTPStatus.NOT_FOUND)
+            return self.send_json(
+                {
+                    "theme": {"id": theme["id"], "title": theme["title"]},
+                    "activity": act,
+                }
+            )
+
+        if path == "/api/teacher/matrix":
+            if not self.is_teacher_authorized(qs):
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            class_name = (qs.get("class_name") or [""])[0].strip()
+            scope = (qs.get("scope") or ["active"])[0].strip()
+            theme_id_str = (qs.get("theme_id") or ["1"])[0].strip()
+            selected_week = (qs.get("week") or [""])[0].strip()
+
+            curriculum = load_curriculum()
+            state_map = get_activity_active_map()
+            computers = get_computers_list()
+
+            with DB_LOCK:
+                conn = get_db()
+                if class_name:
+                    sess_rows = conn.execute(
+                        "SELECT * FROM sessions WHERE class_name = ?", (class_name,)
+                    ).fetchall()
+                    sub_rows = conn.execute(
+                        "SELECT * FROM submissions WHERE class_name = ? ORDER BY id ASC",
+                        (class_name,),
+                    ).fetchall()
+                else:
+                    sess_rows = conn.execute("SELECT * FROM sessions").fetchall()
+                    sub_rows = conn.execute("SELECT * FROM submissions ORDER BY id ASC").fetchall()
+                conn.close()
+
+            # PC son bilinen isimler (önce submissionlardan, sonra aktif sessionlardan)
+            pc_names = {}
+            weeks_map = {}
+            week_act_ids = {}
+            latest_by_pc_act = {}
+
+            for r in sub_rows:
+                pc = r["pc_no"]
+                aid = r["activity_id"]
+                pc_names[pc] = {
+                    "driver_name": r["driver_name"],
+                    "navigator_name": r["navigator_name"],
+                    "class_name": r["class_name"],
+                }
+                wkey, wlabel = week_info_from_ts(r["created_at"])
+                if wkey:
+                    weeks_map[wkey] = wlabel
+                    week_act_ids.setdefault(wkey, set()).add(aid)
+                latest_by_pc_act[(pc, aid)] = dict(r)
+
+            for r in sess_rows:
+                pc = r["pc_no"]
+                if is_session_fresh(r["updated_at"]) or pc not in pc_names:
+                    pc_names[pc] = {
+                        "driver_name": r["driver_name"],
+                        "navigator_name": r["navigator_name"],
+                        "class_name": r["class_name"],
+                    }
+
+            available_weeks = [
+                {"key": k, "label": weeks_map[k], "activity_count": len(week_act_ids.get(k, set()))}
+                for k in sorted(weeks_map.keys(), reverse=True)
+            ]
+            if scope == "week" and not selected_week and available_weeks:
+                selected_week = available_weeks[0]["key"]
+
+            all_acts = []
+            themes_meta = []
+            for th in curriculum.get("themes", []):
+                themes_meta.append(
+                    {"id": th["id"], "title": th["title"], "total": len(th.get("activities", []))}
+                )
+                for act in th.get("activities", []):
+                    all_acts.append(
+                        {
+                            "id": act["id"],
+                            "theme_id": th["id"],
+                            "code": act.get("code", ""),
+                            "title": act["title"],
+                            "short": short_act_label(act),
+                            "page": act.get("page"),
+                            "type": act["type"],
+                            "active": is_activity_active(act, state_map),
+                        }
+                    )
+
+            if scope == "active":
+                columns = [a for a in all_acts if a["active"]]
+            elif scope == "week":
+                w_aids = week_act_ids.get(selected_week, set())
+                columns = [a for a in all_acts if a["id"] in w_aids]
+            elif scope == "theme":
+                columns = [a for a in all_acts if str(a["theme_id"]) == theme_id_str]
+            else:  # summary
+                columns = []
+
+            cells = {}
+            pc_list = []
+            for comp in computers:
+                pc_id = comp["pc_no"]
+                info = pc_names.get(pc_id, {})
+                pc_list.append(
+                    {
+                        "pc_no": pc_id,
+                        "label": comp["label"],
+                        "driver_name": info.get("driver_name", ""),
+                        "navigator_name": info.get("navigator_name", ""),
+                        "class_name": info.get("class_name", class_name),
+                    }
+                )
+                row_cells = {}
+                for col in columns:
+                    sub = latest_by_pc_act.get((pc_id, col["id"]))
+                    if sub:
+                        row_cells[col["id"]] = {
+                            "score": sub["score"],
+                            "passed": bool(sub["passed"]),
+                            "attempt_no": sub["attempt_no"],
+                            "max_attempts": sub["max_attempts"],
+                            "driver_name": sub["driver_name"],
+                            "navigator_name": sub["navigator_name"],
+                            "class_name": sub["class_name"],
+                            "created_at": sub["created_at"],
+                            "file_name": sub["file_name"],
+                        }
+                cells[pc_id] = row_cells
+
+            # Dönem özeti (PC x Tema)
+            summary_rows = []
+            if scope == "summary":
+                acts_by_theme = {}
+                for a in all_acts:
+                    acts_by_theme.setdefault(a["theme_id"], []).append(a["id"])
+                for pc_item in pc_list:
+                    pc_id = pc_item["pc_no"]
+                    theme_stats = {}
+                    total_done = 0
+                    total_att = 0
+                    sum_scores = 0
+                    for th in themes_meta:
+                        t_aids = acts_by_theme.get(th["id"], [])
+                        t_subs = [latest_by_pc_act[(pc_id, aid)] for aid in t_aids if (pc_id, aid) in latest_by_pc_act]
+                        t_done = sum(1 for s in t_subs if s["passed"])
+                        t_avg = round(sum(s["score"] for s in t_subs) / len(t_subs)) if t_subs else None
+                        theme_stats[str(th["id"])] = {
+                            "done": t_done,
+                            "attempted": len(t_subs),
+                            "total": len(t_aids),
+                            "avg": t_avg,
+                        }
+                        total_done += t_done
+                        total_att += len(t_subs)
+                        sum_scores += sum(s["score"] for s in t_subs)
+                    summary_rows.append(
+                        {
+                            "pc_no": pc_id,
+                            "label": pc_item["label"],
+                            "driver_name": pc_item["driver_name"],
+                            "navigator_name": pc_item["navigator_name"],
+                            "themes": theme_stats,
+                            "total_done": total_done,
+                            "total_attempted": total_att,
+                            "overall_avg": round(sum_scores / total_att) if total_att else None,
+                        }
+                    )
+
+            return self.send_json(
+                {
+                    "scope": scope,
+                    "class_name": class_name,
+                    "selected_week": selected_week,
+                    "selected_theme_id": theme_id_str,
+                    "available_weeks": available_weeks,
+                    "themes": themes_meta,
+                    "computers": pc_list,
+                    "columns": columns,
+                    "cells": cells,
+                    "summary_rows": summary_rows,
+                }
+            )
+
+        if path == "/api/teacher/submission-detail":
+            if not self.is_teacher_authorized(qs):
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            class_name = (qs.get("class_name") or [""])[0].strip()
+            pc_no = (qs.get("pc_no") or [""])[0].strip()
+            activity_id = (qs.get("activity_id") or [""])[0].strip()
+            curriculum = load_curriculum()
+            theme, act = get_activity_by_id(curriculum, activity_id)
+            if not act:
+                return self.send_json({"error": "Etkinlik bulunamadı"}, HTTPStatus.NOT_FOUND)
+            with DB_LOCK:
+                conn = get_db()
+                sql = "SELECT * FROM submissions WHERE pc_no = ? AND activity_id = ?"
+                params = [pc_no, activity_id]
+                if class_name:
+                    sql += " AND class_name = ?"
+                    params.append(class_name)
+                sql += " ORDER BY attempt_no ASC, id ASC"
+                rows = conn.execute(sql, params).fetchall()
+                conn.close()
+            attempts = []
+            for r in rows:
+                attempts.append(
+                    {
+                        "id": r["id"],
+                        "class_name": r["class_name"],
+                        "pc_no": r["pc_no"],
+                        "driver_name": r["driver_name"],
+                        "navigator_name": r["navigator_name"],
+                        "attempt_no": r["attempt_no"],
+                        "max_attempts": r["max_attempts"],
+                        "score": r["score"],
+                        "passed": bool(r["passed"]),
+                        "answers": json.loads(r["answers_json"]),
+                        "feedback": json.loads(r["feedback_json"]),
+                        "file_name": r["file_name"],
+                        "created_at": r["created_at"],
+                    }
+                )
+            return self.send_json(
+                {
+                    "theme": {"id": theme["id"], "title": theme["title"]},
+                    "activity": act,
+                    "attempts": attempts,
+                }
+            )
+
+        if path == "/api/teacher/pc-history":
+            if not self.is_teacher_authorized(qs):
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            class_name = (qs.get("class_name") or [""])[0].strip()
+            pc_no = (qs.get("pc_no") or [""])[0].strip()
+            curriculum = load_curriculum()
+            state_map = get_activity_active_map()
+            act_info_map = {}
+            for th in curriculum.get("themes", []):
+                for act in th.get("activities", []):
+                    act_info_map[act["id"]] = {
+                        "id": act["id"],
+                        "theme_id": th["id"],
+                        "theme_title": th["title"],
+                        "code": act.get("code", ""),
+                        "title": act["title"],
+                        "page": act.get("page"),
+                        "active": is_activity_active(act, state_map),
+                    }
+            with DB_LOCK:
+                conn = get_db()
+                if class_name:
+                    pc_rows = conn.execute(
+                        "SELECT * FROM submissions WHERE class_name = ? AND pc_no = ? ORDER BY id ASC",
+                        (class_name, pc_no),
+                    ).fetchall()
+                    class_act_rows = conn.execute(
+                        "SELECT DISTINCT activity_id FROM submissions WHERE class_name = ?",
+                        (class_name,),
+                    ).fetchall()
+                else:
+                    pc_rows = conn.execute(
+                        "SELECT * FROM submissions WHERE pc_no = ? ORDER BY id ASC",
+                        (pc_no,),
+                    ).fetchall()
+                    class_act_rows = conn.execute(
+                        "SELECT DISTINCT activity_id FROM submissions"
+                    ).fetchall()
+                conn.close()
+
+            latest_by_act = {}
+            for r in pc_rows:
+                latest_by_act[r["activity_id"]] = dict(r)
+
+            history = []
+            for aid, r in latest_by_act.items():
+                info = act_info_map.get(aid, {"title": aid, "code": "", "theme_id": "-", "page": "-"})
+                wkey, wlabel = week_info_from_ts(r["created_at"])
+                history.append(
+                    {
+                        "activity_id": aid,
+                        "theme_id": info.get("theme_id"),
+                        "title": f"{info.get('code', '')} {info.get('title', aid)}".strip(),
+                        "page": info.get("page"),
+                        "class_name": r["class_name"],
+                        "driver_name": r["driver_name"],
+                        "navigator_name": r["navigator_name"],
+                        "attempt_no": r["attempt_no"],
+                        "max_attempts": r["max_attempts"],
+                        "score": r["score"],
+                        "passed": bool(r["passed"]),
+                        "file_name": r["file_name"],
+                        "created_at": r["created_at"],
+                        "week_key": wkey,
+                        "week_label": wlabel,
+                    }
+                )
+            history.sort(key=lambda x: x["created_at"], reverse=True)
+
+            # Eksik etkinlikler: bu sınıfta başkalarının yaptığı VEYA şu an aktif olan ama bu PC'nin yapmadığı/geçemediği
+            expected_aids = {r["activity_id"] for r in class_act_rows}
+            for aid, info in act_info_map.items():
+                if info["active"]:
+                    expected_aids.add(aid)
+
+            missing = []
+            for aid in expected_aids:
+                sub = latest_by_act.get(aid)
+                if not sub:
+                    info = act_info_map.get(aid, {"title": aid, "code": "", "theme_id": "-", "page": "-"})
+                    missing.append(
+                        {
+                            "activity_id": aid,
+                            "theme_id": info.get("theme_id"),
+                            "title": f"{info.get('code', '')} {info.get('title', aid)}".strip(),
+                            "page": info.get("page"),
+                            "active": info.get("active", False),
+                        }
+                    )
+            missing.sort(key=lambda x: (str(x["theme_id"]), x["activity_id"]))
+
+            total_att = len(history)
+            total_done = sum(1 for h in history if h["passed"])
+            avg_score = round(sum(h["score"] for h in history) / total_att) if total_att else 0
+            return self.send_json(
+                {
+                    "pc_no": pc_no,
+                    "class_name": class_name,
+                    "total_done": total_done,
+                    "total_attempted": total_att,
+                    "avg_score": avg_score,
+                    "history": history,
+                    "missing": missing,
+                }
+            )
+
+        if path == "/api/teacher/export-summary.csv":
+            if not self.is_teacher_authorized(qs):
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            class_name = (qs.get("class_name") or [""])[0].strip()
+            curriculum = load_curriculum()
+            computers = get_computers_list()
+            with DB_LOCK:
+                conn = get_db()
+                if class_name:
+                    sub_rows = conn.execute(
+                        "SELECT * FROM submissions WHERE class_name = ? ORDER BY id ASC",
+                        (class_name,),
+                    ).fetchall()
+                else:
+                    sub_rows = conn.execute("SELECT * FROM submissions ORDER BY id ASC").fetchall()
+                conn.close()
+            latest = {}
+            pc_names = {}
+            for r in sub_rows:
+                latest[(r["pc_no"], r["activity_id"])] = dict(r)
+                pc_names[r["pc_no"]] = (r["driver_name"], r["navigator_name"])
+            themes = curriculum.get("themes", [])
+            buf = io.StringIO()
+            buf.write("\ufeff")
+            writer = csv.writer(buf, delimiter=";")
+            header = ["Bilgisayar", "Etiket", "Son Sürücü", "Son Kılavuz"]
+            for th in themes:
+                header.append(f"{th['id']}. Tema (Tamam/Top)")
+            header.extend(["Toplam Tamamlanan", "Genel Ortalama"])
+            writer.writerow(header)
+            for comp in computers:
+                pc = comp["pc_no"]
+                drv, nav = pc_names.get(pc, ("", ""))
+                row = [pc, comp["label"], drv, nav]
+                t_done_all = 0
+                t_att_all = 0
+                sum_sc = 0
+                for th in themes:
+                    aids = [a["id"] for a in th.get("activities", [])]
+                    subs = [latest[(pc, aid)] for aid in aids if (pc, aid) in latest]
+                    done = sum(1 for s in subs if s["passed"])
+                    t_done_all += done
+                    t_att_all += len(subs)
+                    sum_sc += sum(s["score"] for s in subs)
+                    row.append(f"{done}/{len(aids)}")
+                avg = round(sum_sc / t_att_all) if t_att_all else 0
+                row.extend([t_done_all, avg])
+                writer.writerow(row)
+            raw = buf.getvalue().encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="bty_5_donem_ozeti.csv"')
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if path == "/api/teacher/submissions":
             if not self.is_teacher_authorized(qs):
                 return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
             class_name = (qs.get("class_name") or [""])[0].strip()
             activity_id = (qs.get("activity_id") or [""])[0].strip()
+            latest_only = (qs.get("latest_only") or ["0"])[0].strip() in ("1", "true")
+            search_q = tr_lower((qs.get("search") or [""])[0].strip())
             curriculum = load_curriculum()
             act_map = {
                 act["id"]: f"{act.get('code', '')} - {act['title']}"
@@ -823,18 +1327,36 @@ class PortalHandler(BaseHTTPRequestHandler):
                 if activity_id:
                     sql += " AND activity_id = ?"
                     params.append(activity_id)
-                sql += " ORDER BY id DESC LIMIT 300"
+                sql += " ORDER BY id DESC LIMIT 600"
                 rows = conn.execute(sql, params).fetchall()
                 conn.close()
+
+            if latest_only:
+                seen_keys = set()
+                filtered_rows = []
+                for r in rows:
+                    k = (r["class_name"], r["pc_no"], r["activity_id"])
+                    if k not in seen_keys:
+                        seen_keys.add(k)
+                        filtered_rows.append(r)
+                rows = filtered_rows
+
             items = []
+            submitted_pcs = set()
             for r in rows:
+                submitted_pcs.add(r["pc_no"])
+                act_title = act_map.get(r["activity_id"], r["activity_id"])
+                if search_q:
+                    hay = tr_lower(f"{r['pc_no']} {r['driver_name']} {r['navigator_name']} {act_title} {r['class_name']}")
+                    if search_q not in hay:
+                        continue
                 items.append(
                     {
                         "id": r["id"],
                         "class_name": r["class_name"],
                         "pc_no": r["pc_no"],
                         "activity_id": r["activity_id"],
-                        "activity_title": act_map.get(r["activity_id"], r["activity_id"]),
+                        "activity_title": act_title,
                         "driver_name": r["driver_name"],
                         "navigator_name": r["navigator_name"],
                         "attempt_no": r["attempt_no"],
@@ -846,7 +1368,14 @@ class PortalHandler(BaseHTTPRequestHandler):
                         "created_at": r["created_at"],
                     }
                 )
-            return self.send_json({"submissions": items})
+
+            missing_pcs = []
+            if activity_id:
+                for comp in get_computers_list():
+                    if comp["pc_no"] not in submitted_pcs:
+                        missing_pcs.append({"pc_no": comp["pc_no"], "label": comp["label"]})
+
+            return self.send_json({"submissions": items, "missing_pcs": missing_pcs})
 
         if path == "/api/teacher/export.csv":
             if not self.is_teacher_authorized(qs):
@@ -946,12 +1475,12 @@ class PortalHandler(BaseHTTPRequestHandler):
                 class_name = locked_class
 
             computers = get_computers_list()
+            local_ips = set(get_lan_ips()) | {"127.0.0.1", "::1"}
             ip_match = next((c for c in computers if c["ip_address"] and c["ip_address"].strip() == client_ip), None)
             if ip_match:
                 pc_no = ip_match["pc_no"]
             elif pc_no:
                 chosen = next((c for c in computers if c["pc_no"] == pc_no), None)
-                local_ips = set(get_lan_ips()) | {"127.0.0.1", "::1"}
                 if chosen and chosen["ip_address"] and chosen["ip_address"].strip() != client_ip and client_ip not in local_ips:
                     return self.send_json(
                         {"error": f"{pc_no} ({chosen['label']}) başka bir masaya tanımlı. Kendi bilgisayarınızdan giriş yapınız."},
@@ -965,30 +1494,33 @@ class PortalHandler(BaseHTTPRequestHandler):
                 )
             with DB_LOCK:
                 conn = get_db()
-                existing = conn.execute(
-                    "SELECT driver_name, navigator_name, updated_at FROM sessions WHERE class_name = ? AND pc_no = ?",
-                    (class_name, pc_no),
-                ).fetchone()
-                if existing and is_session_fresh(existing["updated_at"]):
-                    same_pair = (
-                        tr_lower(existing["driver_name"]) == tr_lower(driver_name)
-                        and tr_lower(existing["navigator_name"]) == tr_lower(navigator_name)
-                    ) or (
-                        tr_lower(existing["driver_name"]) == tr_lower(navigator_name)
-                        and tr_lower(existing["navigator_name"]) == tr_lower(driver_name)
-                    )
-                    if not same_pair:
-                        conn.close()
-                        return self.send_json(
-                            {
-                                "error": (
-                                    f"{class_name} - {pc_no} şu anda başka bir grup "
-                                    f"({existing['driver_name']} & {existing['navigator_name']}) tarafından kullanılıyor. "
-                                    f"Lütfen kendi sınıfınızı ve bilgisayar numaranızı doğru seçiniz."
-                                )
-                            },
-                            HTTPStatus.CONFLICT,
+                # IP eşleşmesi olmayan (tanımsız) istemciler için başkasının aktif PC'sine girmeyi engelle;
+                # IP'si doğrulanan fiziksel bilgisayar kendi adını düzeltebilir veya oturumuna devam edebilir.
+                if not ip_match and client_ip not in local_ips:
+                    existing = conn.execute(
+                        "SELECT driver_name, navigator_name, updated_at FROM sessions WHERE class_name = ? AND pc_no = ?",
+                        (class_name, pc_no),
+                    ).fetchone()
+                    if existing and is_session_fresh(existing["updated_at"]):
+                        same_pair = (
+                            tr_lower(existing["driver_name"]) == tr_lower(driver_name)
+                            and tr_lower(existing["navigator_name"]) == tr_lower(navigator_name)
+                        ) or (
+                            tr_lower(existing["driver_name"]) == tr_lower(navigator_name)
+                            and tr_lower(existing["navigator_name"]) == tr_lower(driver_name)
                         )
+                        if not same_pair:
+                            conn.close()
+                            return self.send_json(
+                                {
+                                    "error": (
+                                        f"{class_name} - {pc_no} şu anda başka bir grup "
+                                        f"({existing['driver_name']} & {existing['navigator_name']}) tarafından kullanılıyor. "
+                                        f"Lütfen kendi sınıfınızı ve bilgisayar numaranızı doğru seçiniz."
+                                    )
+                                },
+                                HTTPStatus.CONFLICT,
+                            )
                 conn.execute(
                     """
                     INSERT INTO sessions (class_name, pc_no, driver_name, navigator_name, updated_at)
@@ -1098,22 +1630,17 @@ class PortalHandler(BaseHTTPRequestHandler):
             if not is_activity_active(act, state_map):
                 return self.send_json({"error": "Bu etkinlik şu anda öğretmen tarafından kapatılmış."}, HTTPStatus.FORBIDDEN)
 
-            target_pair = make_pair_key(driver_name, navigator_name)
             with DB_LOCK:
                 conn = get_db()
-                prev_rows = conn.execute(
+                prev = conn.execute(
                     """
                     SELECT attempt_no, passed, file_name, driver_name, navigator_name FROM submissions
                     WHERE class_name = ? AND pc_no = ? AND activity_id = ?
-                    ORDER BY id DESC
+                    ORDER BY id DESC LIMIT 1
                     """,
                     (class_name, pc_no, activity_id),
-                ).fetchall()
+                ).fetchone()
                 conn.close()
-            prev = next(
-                (r for r in prev_rows if make_pair_key(r["driver_name"], r["navigator_name"]) == target_pair),
-                None,
-            )
 
             prev_attempts = prev["attempt_no"] if prev else 0
             if prev and prev["passed"]:
@@ -1304,6 +1831,78 @@ class PortalHandler(BaseHTTPRequestHandler):
                 conn.commit()
                 conn.close()
             return self.send_json({"ok": True, "active_class": active_class})
+
+        if path == "/api/teacher/preview-grade":
+            if not self.is_teacher_authorized():
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            activity_id = (body.get("activity_id") or "").strip()
+            answers = body.get("answers") or {}
+            uploaded_file = body.get("file_name") or None
+            reveal = bool(body.get("reveal_answers", True))
+            curriculum = load_curriculum()
+            _, act = get_activity_by_id(curriculum, activity_id)
+            if not act:
+                return self.send_json({"error": "Etkinlik bulunamadı"}, HTTPStatus.NOT_FOUND)
+            attempt_no = MAX_ATTEMPTS if reveal else 1
+            result = grade_activity(act, answers, attempt_no, MAX_ATTEMPTS, uploaded_file)
+            result["sandbox"] = True
+            return self.send_json(result)
+
+        if path == "/api/teacher/activity/save":
+            if not self.is_teacher_authorized():
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            activity_id = (body.get("activity_id") or "").strip()
+            updated = body.get("activity")
+            if not activity_id or not isinstance(updated, dict):
+                return self.send_json({"error": "Geçersiz etkinlik verisi"}, HTTPStatus.BAD_REQUEST)
+            if not (updated.get("title") or "").strip():
+                return self.send_json({"error": "Etkinlik başlığı boş olamaz"}, HTTPStatus.BAD_REQUEST)
+
+            with DB_LOCK:
+                curriculum = load_curriculum()
+                found = False
+                for th in curriculum.get("themes", []):
+                    for idx, act in enumerate(th.get("activities", [])):
+                        if act["id"] == activity_id:
+                            merged = dict(act)
+                            for k in ("title", "code", "page", "instructions", "options", "items", "steps", "shuffled_steps", "correct_order", "checklist", "require_file", "allowed_extensions", "prompts", "allow_file"):
+                                if k in updated:
+                                    merged[k] = updated[k]
+                            th["activities"][idx] = merged
+                            found = True
+                            saved_act = merged
+                            break
+                    if found:
+                        break
+                if not found:
+                    return self.send_json({"error": "Etkinlik bulunamadı"}, HTTPStatus.NOT_FOUND)
+                save_curriculum(curriculum)
+            return self.send_json({"ok": True, "activity": saved_act})
+
+        if path == "/api/teacher/reset-attempts":
+            if not self.is_teacher_authorized():
+                return self.send_json({"error": "Yetkisiz erişim"}, HTTPStatus.UNAUTHORIZED)
+            class_name = (body.get("class_name") or "").strip()
+            pc_no = (body.get("pc_no") or "").strip()
+            activity_id = (body.get("activity_id") or "").strip()
+            if not (pc_no and activity_id):
+                return self.send_json({"error": "Bilgisayar ve etkinlik seçimi zorunludur."}, HTTPStatus.BAD_REQUEST)
+            with DB_LOCK:
+                conn = get_db()
+                if class_name:
+                    cur = conn.execute(
+                        "DELETE FROM submissions WHERE class_name = ? AND pc_no = ? AND activity_id = ?",
+                        (class_name, pc_no, activity_id),
+                    )
+                else:
+                    cur = conn.execute(
+                        "DELETE FROM submissions WHERE pc_no = ? AND activity_id = ?",
+                        (pc_no, activity_id),
+                    )
+                deleted = cur.rowcount
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True, "deleted": deleted})
 
         self.send_error(HTTPStatus.NOT_FOUND)
 
