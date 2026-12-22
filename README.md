@@ -66,3 +66,7 @@ Terminalde görünen **LAN adresini** (`http://<IP>:8000`) öğrenci bilgisayarl
 
 ## Veri Gizliliği
 Öğrenci gönderimleri (`portal.db`), yüklenen dosyalar (`uploads/`) ve otomatik yedekler (`backups/`) yalnızca yerel bilgisayarda tutulur; `.gitignore` ile sürüm kontrolü dışında bırakılmıştır.
+
+## Dokümantasyon
+- [CHANGELOG.md](CHANGELOG.md) – Sürüm ve tarih bazlı değişiklik günlüğü
+- [ROADMAP.md](ROADMAP.md) – Planlanan geliştirmeler ve yol haritası
